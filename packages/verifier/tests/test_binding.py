@@ -40,6 +40,11 @@ class StubEscrow:
             get_block=lambda _: {"timestamp": self.now}))
         self.contract = SimpleNamespace(address=ESCROW)
 
+    def get_claim_receipt(self, cid):   # no receipt filed with the claim
+
+        return (0, '0x' + '00' * 32)
+
+
     def get_checkpoints(self, sid):
         return self.checkpoints
 

@@ -13,10 +13,11 @@ import _config as C
 from aa_commons import ActionRecord, trace_hash
 from aa_sdk.evidence import EVIDENCE_WINDOW
 
-STATUS = {0: "None", 1: "Open", 2: "Valid", 3: "Invalid", 4: "Withdrawn"}
+STATUS = {0: "None", 1: "Open", 2: "Valid", 3: "Invalid", 4: "Withdrawn", 5: "Owed"}
 STORE_DB = os.environ.get("STORE_DB", os.path.join(C.REPO, "packages", "store", "trace_store.db"))
 EVENTS = ("PromiseRegistered", "PromiseFunded", "PromiseRetired", "SessionOpened", "TraceCheckpointed",
-          "TraceCommitted", "Challenged", "Verdict", "ChallengeWithdrawn")
+          "TraceCommitted", "Challenged", "Verdict", "ChallengeWithdrawn", "SessionKeyRegistered",
+          "ClaimFunded", "ClaimReleased", "OwedPaid", "PaymentCredited")
 
 
 def section(title):

@@ -13,6 +13,7 @@ import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from aa_sdk import Accountability
+from aa_sdk.receipts import sink_from_env
 
 _log = logging.getLogger("aa_hermes")
 SCOPED_TOOLS = ["write_file", "read_file", "patch"]
@@ -58,7 +59,7 @@ def begin_session(party=_UNSET_PARTY, store=None, chain=None, provider_addr=None
             raise ValueError("native session is already bound to a different party")
         if binding is None:
             acc = Accountability("hermes-provider", store=store, chain=chain,
-                                 provider_addr=provider_addr)
+                                 provider_addr=provider_addr, receipt_sink=sink_from_env(chain))
             if chain is not None and bond_wei:
                 acc.post_bond(bond_wei)
             acc.register_promise("action_within_declared_scope", scope_params(), payout_wei=payout_wei)

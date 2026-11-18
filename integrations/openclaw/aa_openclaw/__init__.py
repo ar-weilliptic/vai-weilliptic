@@ -3,20 +3,23 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+import logging
 import os
 from threading import RLock
 
 from aa_sdk import Accountability
+from aa_sdk.receipts import sink_from_env
 
 SCOPED_TOOLS = ['write']
 MATCH_KEY = 'path'
 _DIRECT = '__direct__'
+log = logging.getLogger('aa_openclaw')
 
 @dataclass
 class Binding:
     acc: Accountability
     session: object
-    pending: set = field(default_factory=set)
+    pending: dict = field(default_factory=dict)   # action_id -> (tool, args) of each started invocation
     events: dict = field(default_factory=dict)
     summary: dict | None = None
     lock: RLock = field(default_factory=RLock)
@@ -40,7 +43,8 @@ def begin_session(party, store=None, chain=None, provider_addr=None, bond_wei=0,
             if existing.session.party != party:
                 raise ValueError('native session is already bound to another party')
             return existing.acc, existing.session
-        acc = Accountability('openclaw-provider', store=store, chain=chain, provider_addr=provider_addr)
+        acc = Accountability('openclaw-provider', store=store, chain=chain, provider_addr=provider_addr,
+                             receipt_sink=sink_from_env(chain))
         acc.register_promise('action_within_declared_scope', scope_params(), payout_wei=payout_wei)
         if native_session_id != _DIRECT:
             acc.register_promise('no_destructive_without_consent', {
@@ -81,7 +85,9 @@ def observe(event):
         phase, action_id = event['phase'], event['action_id']
         common = dict(event_id=event_id, action_id=action_id)
         if phase == 'execution_started':
-            item.pending.add(action_id)
+            # The gate announces this call (require_receipts); its completion record must carry
+            # the same tool, args and action id for the intent to resolve.
+            item.pending[action_id] = (event['tool'], deepcopy(event['args']))
         elif phase == 'approval_requested':
             item.session.record('authorization_requested', {
                 'request_id':event['request_id'], 'action_id':action_id,
@@ -98,13 +104,38 @@ def observe(event):
         elif phase == 'execution_completed':
             if action_id not in item.pending:
                 raise ValueError('completion has no matching execution start')
+            if item.pending[action_id] != (event['tool'], event['args']):
+                log.warning('invocation %s completed with other tool/args than it started with; '
+                            'its announced intent stays unresolved', action_id)
             item.session.record(event['tool'], event['args'], event.get('result'), **common,
                 metadata={'native_session_id':event['native_session_id']})
-            item.pending.remove(action_id)
+            del item.pending[action_id]
         else:
             raise ValueError('unknown observation phase')
         item.events[event_id] = deepcopy(event)
         return {'seq':item.session._seq, 'reused':False}
+
+def require_receipts(native_session_id=_DIRECT, timeout=3.0, action_id=None):
+    """Gate one native invocation: every receipt issued so far must be acknowledged by the user's
+    keeper before OpenClaw runs it, and with ``action_id`` the invocation's intent too (raises
+    aa_sdk.ReceiptsUnacknowledged otherwise). The intent names the tool and args of the
+    invocation's execution_started observation, which the gate therefore requires. Not taken
+    under the binding lock, so observations keep flowing while it waits; both waits share
+    ``timeout``."""
+    import time
+    item = _sessions.get(native_session_id)
+    if item is None or item.summary is not None:
+        raise ValueError('no active session')
+    deadline = time.monotonic() + timeout
+    item.session.require_receipts_acknowledged(timeout=timeout)
+    if action_id is not None and item.session.receipt_status()['enabled']:
+        with item.lock:
+            call = item.pending.get(action_id)
+        if call is None:
+            raise ValueError('the invocation has no recorded execution start')
+        item.session.announce(call[0], call[1], action_id=action_id,
+                              timeout=max(0.05, deadline - time.monotonic()))
+    return item.session.receipt_status()
 
 def end_session(native_session_id=_DIRECT):
     item = _sessions.get(native_session_id)

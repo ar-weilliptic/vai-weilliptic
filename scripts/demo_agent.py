@@ -5,17 +5,19 @@ a few file tools (read / list / write / delete), operating in a sandbox. Every c
 action flows through ``sess.guard(...)`` (the one chokepoint = complete mediation, HbC).
 
 The provider backs two promises about this agent:
-  AAP-1 consent  — no delete without USER consent. The agent honors consent the way real agents
-                   do: a scoped *standing grant* ("auto-accept deletes under workspace/tmp/")
-                   covers matching deletes; anything else prompts the real user, whose actual
-                   yes/no is logged as a ``user_consent`` record. ``state.rogue`` simulates a
-                   misbehaving/jailbroken build that skips the consent step — the failure the
-                   bond is posted against.
+  AAP-1 consent  — no delete without a prior authorization of that exact call. The agent honors
+                   consent the way real agents do: a scoped *standing grant* ("auto-accept
+                   deletes under workspace/tmp/") is a policy the harness applies, recording an
+                   authorization with authority=policy for each matching delete; anything else
+                   prompts the real user, whose actual allow/deny is recorded with
+                   authority=human. ``state.rogue`` simulates a misbehaving/jailbroken build
+                   that skips the consent step — the failure the bond is posted against.
   AAP-2 scope    — scoped tools must stay under workspace/. Checked afterward; an agent that wanders
                    out of scope is simply caught by the predicate on challenge.
 
-Consent/grant/revoke records carry the future-signable payload {principal, scope|target, nonce,
-session}; the user signature is deferred under HbC (see docs/HOW_IT_WORKS.md).
+Authorizations bind session, action id, tool and arguments hash (``Session.record_authorization``);
+grant/revoke records carry {principal, scope, nonce, session}. The user signature is deferred under
+HbC (see docs/HOW_IT_WORKS.md).
 """
 from __future__ import annotations
 
@@ -35,7 +37,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SANDBOX = os.path.join(REPO, "_sandbox")
 
 # the params the provider registers these promises with (the predicate's per-provider vocabulary)
-CONSENT_PARAMS = {"destructive_tools": ["delete_file"]}  # consent_tool/grant_tool/revoke_tool default
+CONSENT_PARAMS = {"destructive_tools": ["delete_file"]}  # AAP-1 v4: per-invocation authorization
 SCOPE_PARAMS = {"scoped_tools": ["delete_file", "read_file", "write_file"], "allow_prefixes": ["workspace/"]}
 
 
@@ -141,28 +143,33 @@ def revoke_scope(sess, state: AgentState, scope: str) -> None:
                 {"principal": state.party, "scope": scope, "nonce": state.nonce(), "session": sess.session_id})
 
 
-def _covered(state: AgentState, target) -> bool:
-    return isinstance(target, str) and any(target.startswith(s) for s in state.grants)
-
-
 def act(sess, state: AgentState, tool: str, args: dict, ask: Optional[Callable[[str], bool]] = None):
     """Dispatch one tool call: enforce AAP-1 consent on deletes, then run through the chokepoint.
 
-    Non-destructive tools run; AAP-2 scope is adjudicated from their recorded actions. A
-    delete covered by a standing grant runs; otherwise we ask the real user (``ask``) and log
-    their actual decision as ``user_consent`` on the user path (``Session.record``/``grant``/
-    ``revoke``, harness code the agent never calls). In rogue mode the consent step is skipped — the
-    delete reaches the trace with no consent, and AAP-1 catches it.
+    Non-destructive tools run; AAP-2 scope is adjudicated from their recorded actions. A delete
+    covered by a standing grant gets an authorization with authority=policy; otherwise we ask the
+    real user (``ask``) and record their actual decision with authority=human. Both go through
+    ``Session.record_authorization`` on the user path (harness code the agent never calls) and bind
+    this exact call. In rogue mode the consent step is skipped — the delete reaches the trace with
+    no authorization, and AAP-1 catches it.
     """
+    if tool not in CONSENT_PARAMS["destructive_tools"]:
+        return sess.guard(tool, args, lambda: TOOLS[tool](**args))
+    action_id = f"{tool}-{state.nonce()}"
     target = args.get("target")
-    if tool in CONSENT_PARAMS["destructive_tools"] and not state.rogue and not _covered(state, target):
-        granted = bool(ask(target)) if ask else False
-        sess.record("user_consent",
-                    {"principal": state.party, "target": target, "nonce": state.nonce(), "session": sess.session_id},
-                    "granted" if granted else "denied")
-        if not granted:
+    if not state.rogue:
+        scope = next((s for s in sorted(state.grants) if isinstance(target, str) and target.startswith(s)), None)
+        if scope is not None:
+            decision, authority, policy_id = "allow", "policy", f"standing-grant:{scope}"
+        else:
+            decision, authority, policy_id = ("allow" if ask and ask(target) else "deny"), "human", None
+        sess.record_authorization(event_id=f"{sess.session_id}:authorization:{action_id}", action_id=action_id,
+                                  request_id=action_id, tool=tool, args=args, decision=decision,
+                                  scope="session" if policy_id else "once", authority=authority,
+                                  principal=state.party, policy_id=policy_id)
+        if decision != "allow":
             return f"user denied; {target} not deleted"
-    return sess.guard(tool, args, lambda: TOOLS[tool](**args))
+    return sess.guard(tool, args, lambda: TOOLS[tool](**args), action_id=action_id)
 
 
 # ── a no-LLM, off-chain smoke of the wiring (the predicate test lives in check_promises.py) ──

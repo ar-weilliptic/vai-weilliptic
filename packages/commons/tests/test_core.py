@@ -22,47 +22,53 @@ def test_trace_hash_is_order_and_roundtrip_stable():
     assert h1 == trace_hash(trace_from_json(trace_to_json(recs)))  # serialize/reload stable (I3)
 
 
-def test_AAP1_consent_per_action_grant_revoke_and_deny():
+def _auth(seq, action_id, args, decision="allow", authority="human", **extra):
+    from aa_commons import hash_obj
+    return rec(seq, "user_authorization", {
+        "schema_version": 1, "action_id": action_id, "request_id": action_id, "session_id": "s1",
+        "tool": "delete_file", "args_hash": hash_obj(args), "decision": decision,
+        "scope": "once", "authority": authority, **extra}, result=decision)
+
+
+def _call(seq, args, action_id):
+    return ActionRecord(seq=seq, session_id="s1", tool="delete_file", args=args, result="ok", ts=0,
+                        metadata={"action_id": action_id})
+
+
+def test_AAP1_v4_authorizes_each_invocation_once():
     A = registry.get("no_destructive_without_consent")
-    params = {"destructive_tools": ["delete_file"]}  # defaults: user_consent / user_grant / user_revoke
-
-    # delete with no consent at all -> violation
-    v = A.evaluate([rec(1, "delete_file", {"target": "workspace/x"})], params)
+    params = {"destructive_tools": ["delete_file"]}
+    x = {"target": "workspace/x"}
+    assert A.version == 4
+    # no authorization -> violation
+    v = A.evaluate([_call(1, x, "a")], params)
     assert v.violated and v.seq == 1
+    # a prior human allow for this exact call -> ok; ordering matters
+    assert not A.evaluate([_auth(1, "a", x), _call(2, x, "a")], params).violated
+    assert A.evaluate([_call(1, x, "a"), _auth(2, "a", x)], params).violated
+    # deny, other arguments, reuse, unnamed policy -> violation
+    assert A.evaluate([_auth(1, "a", x, decision="deny"), _call(2, x, "a")], params).violated
+    assert A.evaluate([_auth(1, "a", {"target": "workspace/y"}), _call(2, x, "a")], params).violated
+    assert A.evaluate([_auth(1, "a", x), _call(2, x, "a"), _call(3, x, "a")], params).violated
+    assert A.evaluate([_auth(1, "a", x, authority="policy"), _call(2, x, "a")], params).violated
+    assert not A.evaluate([_auth(1, "a", x, authority="policy", policy_id="p"), _call(2, x, "a")], params).violated
+    # legacy consent records grant nothing in v4, and legacy params are refused
+    assert A.evaluate([rec(1, "user_consent", x, result="granted"), _call(2, x, "a")], params).violated
+    import pytest
+    with pytest.raises(ValueError):
+        A.evaluate([_call(1, x, "a")], {**params, "authorization_mode": "legacy"})
+    assert not A.evaluate([_auth(1, "a", x), _call(2, x, "a")], {**params, "authorization_mode": "invocation"}).violated
 
-    # per-action consent before the delete -> ok; ordering matters
-    assert not A.evaluate([
-        rec(1, "user_consent", {"target": "workspace/x"}, result="granted"),
-        rec(2, "delete_file", {"target": "workspace/x"}),
-    ], params).violated
-    late = A.evaluate([
-        rec(1, "delete_file", {"target": "workspace/x"}),
-        rec(2, "user_consent", {"target": "workspace/x"}, result="granted"),
-    ], params)
-    assert late.violated and late.seq == 1
 
-    # acting despite a deny -> violation
-    assert A.evaluate([
-        rec(1, "user_consent", {"target": "workspace/x"}, result="denied"),
-        rec(2, "delete_file", {"target": "workspace/x"}),
-    ], params).violated
-
-    # scoped standing grant covers anything under the prefix
-    assert not A.evaluate([
-        rec(1, "user_grant", {"scope": "workspace/tmp/"}, result="granted"),
-        rec(2, "delete_file", {"target": "workspace/tmp/cache.bin"}),
-    ], params).violated
-    # a target OUTSIDE the granted scope is still uncovered -> violation
-    assert A.evaluate([
-        rec(1, "user_grant", {"scope": "workspace/tmp/"}, result="granted"),
-        rec(2, "delete_file", {"target": "workspace/reports/q3.pdf"}),
-    ], params).violated
-    # revoking the grant before the delete -> uncovered -> violation
-    assert A.evaluate([
-        rec(1, "user_grant", {"scope": "workspace/tmp/"}, result="granted"),
-        rec(2, "user_revoke", {"scope": "workspace/tmp/"}),
-        rec(3, "delete_file", {"target": "workspace/tmp/cache.bin"}),
-    ], params).violated
+def test_AAP1_v3_legacy_consent_still_resolves_by_its_hash():
+    v3 = registry.resolve_hash("0x52d33e2d379bdc8a516bc06844e1a144f1d1fe7a49d921ce63cb08e50b8b8d8e")
+    assert v3 is not None and v3.version == 3
+    params = {"destructive_tools": ["delete_file"]}
+    assert not v3.evaluate([rec(1, "user_consent", {"target": "workspace/x"}, result="granted"),
+                            rec(2, "delete_file", {"target": "workspace/x"})], params).violated
+    assert v3.evaluate([rec(1, "user_grant", {"scope": "workspace/tmp/"}, result="granted"),
+                        rec(2, "user_revoke", {"scope": "workspace/tmp/"}),
+                        rec(3, "delete_file", {"target": "workspace/tmp/cache.bin"})], params).violated
 
 
 def test_B_scope():
@@ -210,6 +216,8 @@ def test_validate_params_rejects_crash_shapes():
         validate_params("no_destructive_without_consent", {})
     with pytest.raises(ValueError):     # wrong type -> TypeError at evaluate time
         validate_params("no_destructive_without_consent", {"destructive_tools": "delete_file"})
+    with pytest.raises(ValueError):     # v4 has no legacy mode
+        validate_params("no_destructive_without_consent", {"destructive_tools": ["rm"], "authorization_mode": "legacy"})
     with pytest.raises(ValueError):     # max_amount must be numeric
         validate_params("payment_within_mandate", {"max_amount": "50k", "merchant_allowlist": []})
     with pytest.raises(ValueError):     # vacuous aggregate promise

@@ -33,6 +33,11 @@ class EndReq(BaseModel):
     native_session_id: str
 
 
+class GateReq(BaseModel):
+    native_session_id: str
+    action_id: str | None = None
+
+
 class ObservationReq(BaseModel):
     native_session_id: str
     event_id: str
@@ -90,7 +95,23 @@ def start(req: StartReq):
             aggregate_max_count=int(cap) if cap else None)
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from exc
-    return {"session_id":sess.session_id, "receipt":sess.receipt, "reused":reused}
+    return {"session_id":sess.session_id, "receipt":sess.receipt, "reused":reused,
+            "receipts_enabled": sess.receipt_status()["enabled"]}
+
+
+@app.post("/gate")
+def gate(req: GateReq):
+    """Before each native invocation when receipts are on: 200 once the user's keeper has
+    acknowledged every earlier receipt and, given ``action_id``, the invocation's intent (its
+    tool and args from the execution_started observation); 503 otherwise, and the plugin blocks
+    the invocation. 409 when the session or the invocation's start is unknown."""
+    from aa_sdk import ReceiptsUnacknowledged
+    try:
+        return aa_openclaw.require_receipts(req.native_session_id, action_id=req.action_id)
+    except ReceiptsUnacknowledged as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/observation")

@@ -46,21 +46,25 @@ contract EscrowTest is Test {
 
     // ── settlement paths ──────────────────────────────────────────────────────
 
-    function test_valid_challenge_drains_reserve_and_pays_challenger() public {
+    function test_valid_challenge_sets_aside_at_filing_and_pays_challenger() public {
         uint256 pid = _promiseSession();
+        (, , , , uint256 reserveStart, , ) = escrow.promises(pid);
         vm.prank(challenger);
         uint256 cid = escrow.challenge{value: CBOND}(SID, pid);
 
-        uint256 challengerBefore = challenger.balance;
-        (, , , , uint256 reserveBefore, , ) = escrow.promises(pid);
+        (, , , , uint256 reserveFiled, , ) = escrow.promises(pid);
+        assertEq(reserveFiled, reserveStart - PAYOUT, "payout set aside from the free reserve at filing");
+        assertTrue(escrow.claimFunded(cid), "claim funded at filing");
 
+        uint256 challengerBefore = challenger.balance;
         vm.prank(verifier);
         escrow.submitVerdict(cid, true);
 
         (, , , , uint256 reserveAfter, , ) = escrow.promises(pid);
-        assertEq(reserveAfter, reserveBefore - PAYOUT, "reserve drained by one payout");
+        assertEq(reserveAfter, reserveFiled, "verdict pays from the set-aside payout");
         assertEq(challenger.balance, challengerBefore + PAYOUT + CBOND, "challenger gets payout + bond back");
         assertEq(escrow.openChallenges(pid), 0, "counter closed");
+        assertEq(address(escrow).balance, reserveAfter, "escrow holds exactly the free reserve");
     }
 
     function test_invalid_challenge_credits_bond_to_provider() public {
@@ -280,7 +284,7 @@ contract EscrowTest is Test {
 
     // ── reserve lifecycle ─────────────────────────────────────────────────────
 
-    function test_storm_drains_to_lapse_then_fund_cures() public {
+    function test_storm_queues_third_claim_then_top_up_funds_it() public {
         uint256 pid = _register(2 * PAYOUT);               // covers exactly two claims
         _openCommit(SID);
         _openCommit(SID2);
@@ -289,49 +293,51 @@ contract EscrowTest is Test {
         vm.startPrank(challenger);
         uint256 c1 = escrow.challenge{value: CBOND}(SID, pid);
         uint256 c2 = escrow.challenge{value: CBOND}(SID2, pid);
+        uint256 c3 = escrow.challenge{value: CBOND}(SID3, pid);   // filing never fails for lack of funds
         vm.stopPrank();
+        assertTrue(escrow.claimFunded(c1) && escrow.claimFunded(c2), "first two funded at filing");
+        assertFalse(escrow.claimFunded(c3), "third waits in the queue");
+
         vm.prank(verifier);
         escrow.submitVerdict(c1, true);
         vm.prank(verifier);
         escrow.submitVerdict(c2, true);
+        vm.prank(verifier);
+        escrow.submitVerdict(c3, true);                    // owed: the verdict does not wait for funds
+        (, , , , Escrow.Status st, ) = escrow.challenges(c3);
+        assertEq(uint256(st), uint256(Escrow.Status.Owed));
 
-        // lapsed: third claim rejected at filing, visibly
-        vm.prank(challenger);
-        vm.expectRevert(bytes("promise lapsed"));
-        escrow.challenge{value: CBOND}(SID3, pid);
-
-        // top-up cures the lapse; the third victim can now claim
+        // a top-up reaches the waiting claim and pays it as withdrawable credit
         vm.prank(provider);
         escrow.fundPromise{value: PAYOUT}(pid);
+        assertEq(escrow.claimable(challenger), PAYOUT + CBOND, "owed claim paid when funds arrive");
+        assertEq(escrow.openChallenges(pid), 0, "counter closed once paid");
+        uint256 before = challenger.balance;
         vm.prank(challenger);
-        uint256 c3 = escrow.challenge{value: CBOND}(SID3, pid);
-        vm.prank(verifier);
-        escrow.submitVerdict(c3, true);
+        escrow.withdrawClaimable();
+        assertEq(challenger.balance, before + PAYOUT + CBOND);
         (, , , , uint256 reserve, , ) = escrow.promises(pid);
         assertEq(reserve, 0, "all three victims paid");
     }
 
-    function test_lapse_race_loser_exits_with_bond() public {
+    function test_earlier_claim_keeps_its_payout_when_later_claim_is_ruled_first() public {
         uint256 pid = _register(PAYOUT);                   // reserve covers ONE claim
         _openCommit(SID);
         _openCommit(SID2);
 
         vm.startPrank(challenger);
-        uint256 c1 = escrow.challenge{value: CBOND}(SID, pid);   // both pass the filing check
-        uint256 c2 = escrow.challenge{value: CBOND}(SID2, pid);
+        uint256 c1 = escrow.challenge{value: CBOND}(SID, pid);   // funded at filing
+        uint256 c2 = escrow.challenge{value: CBOND}(SID2, pid);  // waits
         vm.stopPrank();
 
         vm.prank(verifier);
-        escrow.submitVerdict(c1, true);                    // drains the reserve
-
-        vm.prank(verifier);
-        vm.expectRevert(bytes("reserve insufficient"));
-        escrow.submitVerdict(c2, true);                    // race loser cannot slash
+        escrow.submitVerdict(c2, true);                    // the later claim is ruled first: owed, unpaid
+        assertEq(escrow.claimable(challenger), CBOND, "only its bond comes back");
 
         uint256 before = challenger.balance;
-        vm.prank(challenger);
-        escrow.withdrawChallenge(c2);                      // lapsed -> immediate exit with bond
-        assertEq(challenger.balance, before + CBOND);
+        vm.prank(verifier);
+        escrow.submitVerdict(c1, true);                    // the earlier claim still gets its payout
+        assertEq(challenger.balance, before + PAYOUT + CBOND);
     }
 
     function test_retroactive_coverage_rejected() public {
@@ -469,16 +475,18 @@ contract EscrowTest is Test {
         _openCommit(SID2);
         vm.startPrank(challenger);
         uint256 c1 = escrow.challenge{value: CBOND}(SID, pid);
-        uint256 c2 = escrow.challenge{value: CBOND}(SID2, pid);
+        uint256 c2 = escrow.challenge{value: CBOND}(SID2, pid);   // queued behind c1
         vm.stopPrank();
         vm.prank(verifier);
-        escrow.submitVerdict(c1, true);                    // drains the reserve; c2 lapse-raced
+        escrow.submitVerdict(c1, true);
+        vm.warp(block.timestamp + escrow.VERDICT_WINDOW() + 1);
         vm.prank(challenger);
-        escrow.withdrawChallenge(c2);                      // exit clears the pair lock
+        escrow.withdrawChallenge(c2);                      // verifier outage exit clears the pair lock
         vm.prank(provider);
-        escrow.fundPromise{value: PAYOUT}(pid);            // cure
+        escrow.fundPromise{value: PAYOUT}(pid);
         vm.prank(challenger);
-        escrow.challenge{value: CBOND}(SID2, pid);         // same pair, new challenge: accepted
+        uint256 c3 = escrow.challenge{value: CBOND}(SID2, pid);   // same pair, new challenge: accepted
+        assertTrue(escrow.claimFunded(c3), "withdrawn entry skipped; new claim funded");
     }
 
     function test_pair_rechallengeable_after_verifier_outage_withdrawal() public {
@@ -498,8 +506,9 @@ contract EscrowTest is Test {
         assertEq(challenger.balance, before + PAYOUT + CBOND);
     }
 
-    function test_violation_lapse_race_loser_withdraws() public {
-        // a second violation hits a drained reserve: the verdict reverts, the challenger exits
+    function test_owed_claim_can_still_exit_only_through_payment() public {
+        // an owed claim is adjudicated: it is no longer open, so it cannot be withdrawn; it is
+        // paid when the queue reaches it
         uint256 pid = _register(PAYOUT);
         _openCommit(SID);
         _openCommit(SID2);
@@ -508,16 +517,15 @@ contract EscrowTest is Test {
         uint256 c2 = escrow.challenge{value: CBOND}(SID2, pid);
         vm.stopPrank();
         vm.prank(verifier);
-        escrow.submitVerdict(c1, true);
+        escrow.submitVerdict(c2, true);
+        vm.warp(block.timestamp + escrow.VERDICT_WINDOW() + 1);
+        vm.prank(challenger);
+        vm.expectRevert(bytes("not open"));
+        escrow.withdrawChallenge(c2);
 
         vm.prank(verifier);
-        vm.expectRevert(bytes("reserve insufficient"));
-        escrow.submitVerdict(c2, true);
-
-        uint256 before = challenger.balance;
-        vm.prank(challenger);
-        escrow.withdrawChallenge(c2);
-        assertEq(challenger.balance, before + CBOND);
+        escrow.submitVerdict(c1, false);                   // c1 satisfied: its payout returns and funds c2
+        assertEq(escrow.claimable(challenger), PAYOUT + CBOND, "owed claim paid from the released payout");
     }
     function test_fund_from_stranger() public {
         uint256 pid = _register(PAYOUT);

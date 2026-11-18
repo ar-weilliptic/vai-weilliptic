@@ -202,4 +202,6 @@ def test_old_committed_aap1_remains_resolvable():
     spec = registry.resolve_hash(old_hash)
     assert spec is not None and spec.version == 2
     assert spec.spec_id == "no_destructive_without_consent"
-    assert registry.get(spec.spec_id).version == 3
+    assert registry.get(spec.spec_id).version == 4
+    v3 = registry.resolve_hash("0x52d33e2d379bdc8a516bc06844e1a144f1d1fe7a49d921ce63cb08e50b8b8d8e")
+    assert v3 is not None and v3.version == 3

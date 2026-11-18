@@ -149,8 +149,12 @@ class EscrowClient:
         """After the cooldown, with no open challenges: reclaim the remaining reserve."""
         return self._send(self.contract.functions.withdrawReserve(promise_id), sender)
 
-    def open_session(self, sender: str, session_id: str, party: str):
-        """Phase 1, at session START: coverage becomes an on-chain fact before any covered action runs."""
+    def open_session(self, sender: str, session_id: str, party: str, session_key: "str | None" = None):
+        """Phase 1, at session START: coverage becomes an on-chain fact before any covered action runs.
+        With ``session_key`` the session's receipt key is registered in the same transaction."""
+        if session_key:
+            return self._send(self.contract.functions.openSessionWithKey(
+                _b32(session_id), Web3.to_checksum_address(party), Web3.to_checksum_address(session_key)), sender)
         return self._send(
             self.contract.functions.openSession(_b32(session_id), Web3.to_checksum_address(party)), sender)
 
@@ -180,10 +184,29 @@ class EscrowClient:
         return self._send(self.contract.functions.withdrawChallenge(challenge_id), sender)
 
     # ── challenger ──
-    def challenge(self, sender: str, session_id: str, promise_id: int, bond_wei: int) -> int:
-        rcpt = self._send(self.contract.functions.challenge(_b32(session_id), promise_id), sender, value=bond_wei)
+    def challenge(self, sender: str, session_id: str, promise_id: int, bond_wei: int,
+                  receipt: "dict | None" = None) -> int:
+        """File a claim; with ``receipt`` (the newest one the user's keeper holds) the contract
+        checks its signature against the session key and stores it with the claim."""
+        if receipt is not None:
+            if receipt["session_id"].lower() != session_id.lower():
+                raise ValueError("receipt is for another session")
+            fn = self.contract.functions.challengeWithReceipt(
+                _b32(session_id), promise_id, int(receipt["record_count"]), _b32(receipt["chain_hash"]),
+                Web3.to_bytes(hexstr=receipt["signature"]))
+        else:
+            fn = self.contract.functions.challenge(_b32(session_id), promise_id)
+        rcpt = self._send(fn, sender, value=bond_wei)
         ev = self.contract.events.Challenged().process_receipt(rcpt, errors=DISCARD)
         return ev[0]["args"]["challengeId"]
+
+    def fund_queue(self, sender: str, promise_id: int, max_steps: int):
+        """Advance the claim funding queue (anyone)."""
+        return self._send(self.contract.functions.fundQueue(promise_id, max_steps), sender)
+
+    def withdraw_claimable(self, sender: str):
+        """Collect owed payouts that were paid when funds reached the claim."""
+        return self._send(self.contract.functions.withdrawClaimable(), sender)
 
     # ── verifier (trusted role) ──
     def submit_verdict(self, sender: str, challenge_id: int, violated: bool):
@@ -207,6 +230,25 @@ class EscrowClient:
     def get_challenge(self, challenge_id: int):
         fn = self.contract.functions.challenges(challenge_id)
         return self._read(lambda block: fn.call(block_identifier=block))  # (sessionId, promiseId, challenger, bond, status, challengedAt)
+
+    def get_session_key(self, session_id: str) -> str:
+        """The session's registered receipt key (zero address: opened without receipts)."""
+        fn = self.contract.functions.sessionKey(_b32(session_id))
+        return self._read(lambda block: fn.call(block_identifier=block))
+
+    def get_claim_receipt(self, challenge_id: int) -> tuple:
+        """(record count, chain hash) of the receipt filed with the claim; count 0 = none."""
+        fn = self.contract.functions.claimReceipts(challenge_id)
+        count, value = self._read(lambda block: fn.call(block_identifier=block))
+        return int(count), Web3.to_hex(value)
+
+    def claim_funded(self, challenge_id: int) -> bool:
+        fn = self.contract.functions.claimFunded(challenge_id)
+        return self._read(lambda block: fn.call(block_identifier=block))
+
+    def claimable_of(self, addr: str) -> int:
+        fn = self.contract.functions.claimable(Web3.to_checksum_address(addr))
+        return self._read(lambda block: fn.call(block_identifier=block))
 
     def check_coverage(self, session_id: str, party: str, promise_ids: list) -> dict:
         """The harness-side receipt check — everything a party wants to know at session start,

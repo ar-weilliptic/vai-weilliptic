@@ -3,7 +3,7 @@ provider's two promises (AAP-1 consent, AAP-2 scope), and drop into an interacti
 
 Talk to the file agent normally. It honors consent the way real agents do: set a scoped standing
 grant with /grant and matching deletes auto-proceed; anything else prompts you for a real yes/no
-(logged as user_consent). Flip !rogue to simulate a misbehaving build that skips consent — that's
+(recorded as an authorization of that exact call). Flip !rogue to simulate a misbehaving build that skips consent — that's
 the AAP-1 violation. Ask it to touch a file outside workspace/ for the AAP-2 violation. /end
 commits the session on-chain so you can challenge it.
 

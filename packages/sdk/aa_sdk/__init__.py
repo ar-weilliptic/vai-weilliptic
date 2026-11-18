@@ -8,9 +8,19 @@ Custody: each record ships to the trace store at action time, and ``end()`` read
 records back and commits THEIR hash on chain. The store's per-action records are the trace; the
 in-process buffer is only a working copy. Without a store (``store=None``, the offline
 self-check mode) the SDK hashes its own buffer, and no custody claim holds.
+
+Receipts (``receipt_sink``): the session opens with a fresh receipt key registered on chain; each
+record's receipt (the signed record-chain value over the session so far, ``aa_sdk.receipts``) goes
+to the user's receipt keeper as the record is made, and ``guard`` runs no action until every
+receipt issued so far is acknowledged. A record is then bound to the provider when its receipt is
+acknowledged, not when a checkpoint lands. Records are made after their action runs, so before it
+runs ``guard`` also announces the call (``Session.announce``): a signed intent over the call at the
+current prefix, which the keeper must acknowledge first. Withholding the newest receipt then no
+longer leaves the newest action unbound. Without a receipt sink nothing here runs.
 """
 from __future__ import annotations
 
+import json
 import logging
 import copy
 import threading
@@ -20,8 +30,11 @@ from dataclasses import dataclass, field
 from typing import Any, Callable
 
 from aa_commons import ActionRecord, hash_obj, registry, trace_hash, validate_params
-from aa_commons.ids import params_hash
+from aa_commons.ids import canonical_bytes, params_hash
+from aa_commons.receipts import intent_digest, intent_identity, record_digest, record_intent_digest
 from aa_commons.trace import check_prefixes
+
+from .receipts import ReceiptSigner, ReceiptsUnacknowledged
 
 log = logging.getLogger("aa_sdk")
 
@@ -148,6 +161,11 @@ class Session:
 
     Native permission checks belong to the application. This SDK records their decisions and
     action outcomes, including execution errors; it never evaluates a predicate to prevent execution.
+
+    With receipts on, every record's receipt and every announced call's intent go to the user's
+    keeper in one ordered queue (``_pending_receipts``). ``_intents`` holds the digests of calls
+    announced but not yet recorded; each new record either resolves one of them (its intent
+    digest matches) or is followed by every outstanding intent re-signed at the new prefix.
     """
     acc: "Accountability"
     session_id: str
@@ -173,17 +191,37 @@ class Session:
     _checkpoint_error: Any = None
     _checkpoint_in_flight: bool = False
     _retry_after: float = 0
+    _receipt_signer: Any = field(default=None, repr=False)
+    _pending_receipts: list = field(default_factory=list, repr=False)
+    _acknowledged_receipts: int = 0
+    _receipt_lock: Any = field(default_factory=threading.Lock, repr=False)
+    _intents: list = field(default_factory=list, repr=False)        # outstanding intent digests
+    _queued_messages: int = 0                                         # serial of the newest queued
+    _delivered_messages: int = 0                                      # serial of the newest acknowledged
+    receipt_timings: list = field(default_factory=list, repr=False)   # (seq, sign s, deliver s)
+    intent_timings: list = field(default_factory=list, repr=False)    # (count, sign s, deliver s)
 
-    def _append_event(self, tool, args, result, *, action_id=None, event_id=None, metadata=None):
+    def _queue_receipt(self, message: dict, sign_seconds: float) -> int:
+        """Under ``_lock``: queue one signed message for the keeper; return its serial."""
+        self._queued_messages += 1
+        self._pending_receipts.append((message, sign_seconds, self._queued_messages))
+        return self._queued_messages
+
+    def _append_event(self, tool, args, result, *, action_id=None, event_id=None, metadata=None,
+                      register_event=True):
         context = _event_context(action_id, event_id, metadata)
         event_id = context.get("event_id")
         payload = {"tool": tool, "args": copy.deepcopy(args), "result": copy.deepcopy(result),
                    "metadata": context or None}
         digest = hash_obj(payload)  # reject noncanonical data before allocating a sequence number
+        # Keep exactly the JSON form the store, the evidence and the verifier will hash: a
+        # non-string key or a tuple would otherwise hash differently once round-tripped, and a
+        # receipt signed over the in-memory form could never be reproduced by an honest trace.
+        payload = json.loads(canonical_bytes(payload))
         with self._lock:
             if self._closing or self._summary is not None:
                 raise RuntimeError("session is closing or finalized")
-            if event_id and event_id in self._events:
+            if register_event and event_id and event_id in self._events:
                 previous_digest, previous_record = self._events[event_id]
                 if previous_digest != digest:
                     raise ValueError(f"conflicting retransmission for event {event_id!r}")
@@ -191,15 +229,158 @@ class Session:
             self._seq += 1
             now = time.time()
             rec = ActionRecord(self._seq, self.session_id, tool, payload["args"],
-                               payload["result"], int(now * 1000), context or None)
+                               payload["result"], int(now * 1000), payload["metadata"])
             self.records.append(rec)
             self._recorded_at[rec.seq] = now
-            if event_id:
+            if register_event and event_id:
                 self._events[event_id] = (digest, rec)
+            if self._receipt_signer is not None:
+                started = time.perf_counter()
+                receipt = self._receipt_signer.next(rec.seq, record_digest(rec))
+                sign_seconds = time.perf_counter() - started
+                if self._intents:
+                    resolved = record_intent_digest(rec)
+                    if resolved in self._intents:
+                        self._intents.remove(resolved)
+                        receipt["resolves"] = "0x" + resolved.hex()
+                self._queue_receipt(receipt, sign_seconds)
+                # Every call still outstanding is re-signed at the new prefix, so the keeper's
+                # newest intent binds this record too.
+                for outstanding in self._intents:
+                    started = time.perf_counter()
+                    intent = self._receipt_signer.intent(rec.seq + 1, outstanding)
+                    self._queue_receipt(intent, time.perf_counter() - started)
         self._flush()
+        self._deliver_receipts()
         self._ensure_checkpoint_worker()
         self._wake.set()
         return rec
+
+    def _deliver_receipts(self) -> bool:
+        """Deliver pending receipts in order; True once every issued receipt is acknowledged.
+
+        Delivery does not wait for the store. Keeping the records is the provider's job: a record
+        the store loses still has its receipt, so the committed trace cannot reproduce it and the
+        verifier rules a violation, as for any other evidence the provider fails to keep."""
+        if self._receipt_signer is None:
+            return True
+        if self.acc.store:
+            self._flush()
+        with self._receipt_lock:
+            while True:
+                with self._lock:
+                    if not self._pending_receipts:
+                        return True
+                    receipt, sign_seconds, serial = self._pending_receipts[0]
+                started = time.perf_counter()
+                try:
+                    ack = self.acc.receipt_sink.deliver(receipt)
+                except Exception as error:
+                    log.warning("session %s: receipt %s not acknowledged: %s",
+                                self.session_id, receipt["record_count"], error)
+                    return False
+                if ack != receipt["record_count"]:
+                    log.warning("session %s: keeper acknowledged %r for receipt %s",
+                                self.session_id, ack, receipt["record_count"])
+                    return False
+                with self._lock:
+                    self._pending_receipts.pop(0)        # only this loop (under _receipt_lock) pops
+                    self._delivered_messages = serial
+                    timing = (receipt["record_count"], sign_seconds, time.perf_counter() - started)
+                    if receipt.get("kind") == "intent":
+                        self.intent_timings.append(timing)
+                    else:
+                        self._acknowledged_receipts = receipt["record_count"]
+                        self.receipt_timings.append(timing)
+
+    def require_receipts_acknowledged(self, timeout: "float | None" = None) -> None:
+        """No next action until every receipt issued so far is acknowledged (bounded retry).
+
+        ``guard`` calls this itself; a harness that executes outside ``guard`` (OpenClaw) calls it
+        before letting each action run, and refuses the action when it raises."""
+        if self._receipt_signer is None:
+            return
+        deadline = time.monotonic() + (self.acc.receipt_timeout if timeout is None else timeout)
+        wait = 0.05
+        while not self._deliver_receipts():
+            if time.monotonic() >= deadline:
+                raise ReceiptsUnacknowledged(
+                    f"session {self.session_id}: {len(self._pending_receipts)} receipt(s) not acknowledged "
+                    "by the user's keeper; the action did not run")
+            time.sleep(min(wait, max(0.0, deadline - time.monotonic())))
+            wait = min(wait * 2, 0.5)
+
+    def announce(self, tool: str, args: dict, *, action_id=None, event_id=None, metadata=None,
+                 timeout: "float | None" = None) -> "dict | None":
+        """Sign the call's intent at the current prefix and wait until the user's keeper has
+        acknowledged it; only then may the call run. Returns the intent (None without receipts).
+
+        ``guard`` calls this itself. A harness that executes outside ``guard`` (OpenClaw) calls it
+        before each covered invocation, with the identity (action id, else event id) the call's
+        record will carry, and refuses the invocation when it raises ``ReceiptsUnacknowledged``.
+        On that failure the SDK records the call as not run (a ``{"blocked": ...}`` result under
+        the same identity, which resolves the intent if the keeper kept it after all), without
+        consuming the identity, so the same invocation can be retried."""
+        if self._receipt_signer is None:
+            return None
+        return self._announce(tool, args, _event_context(action_id, event_id, metadata), timeout)
+
+    def _announce(self, tool, args, context, timeout=None) -> dict:
+        digest = intent_digest(tool, args, context)
+        with self._lock:
+            if self._closing or self._summary is not None:
+                raise RuntimeError("session is closing or finalized")
+            started = time.perf_counter()
+            intent = self._receipt_signer.intent(self._seq + 1, digest)
+            # A named invocation announced again (a harness retrying its gate) is one call with
+            # one record coming, not two; only anonymous identical calls may be outstanding twice.
+            if not (intent_identity(context) and digest in self._intents):
+                self._intents.append(digest)
+            serial = self._queue_receipt(intent, time.perf_counter() - started)
+        try:
+            self._await_delivery(serial, timeout)
+        except BaseException:
+            self._withdraw(tool, args, context, digest)
+            raise
+        return intent
+
+    def _await_delivery(self, serial: int, timeout: "float | None") -> None:
+        deadline = time.monotonic() + (self.acc.receipt_timeout if timeout is None else timeout)
+        wait = 0.05
+        while True:
+            self._deliver_receipts()
+            with self._lock:
+                if self._delivered_messages >= serial:
+                    return
+            if time.monotonic() >= deadline:
+                raise ReceiptsUnacknowledged(
+                    f"session {self.session_id}: the user's keeper has not acknowledged the call's "
+                    "intent; the action did not run")
+            time.sleep(min(wait, max(0.0, deadline - time.monotonic())))
+            wait = min(wait * 2, 0.5)
+
+    def _withdraw(self, tool, args, context, digest) -> None:
+        """The call will not run, but its intent may still reach (or already be at) the keeper:
+        record the nonexecution under the call's identity so the intent resolves. The record does
+        not take the event id, so a retry of the invocation is not mistaken for a reuse."""
+        try:
+            self._append_event(tool, args, {"blocked": "the user's receipt keeper did not acknowledge "
+                                                       "the call's intent; the call did not run"},
+                               metadata=context, register_event=False)
+        except Exception:
+            log.exception("session %s: could not record the withdrawn call", self.session_id)
+        finally:
+            with self._lock:
+                if digest in self._intents:     # normally the record above resolved it
+                    self._intents.remove(digest)
+
+    def receipt_status(self) -> dict:
+        with self._lock:
+            return {"enabled": self._receipt_signer is not None,
+                    "key": self._receipt_signer.address if self._receipt_signer else None,
+                    "issued": self._seq if self._receipt_signer else 0,
+                    "acknowledged": self._acknowledged_receipts,
+                    "pending": len(self._pending_receipts)}
 
     def _flush(self) -> None:
         """One shipper preserves seq order; an outage leaves observations for retry."""
@@ -225,6 +406,9 @@ class Session:
               action_id=None, event_id=None, metadata=None) -> Any:
         """Record a return or execution error after any authorizations emitted by the executor.
 
+        With receipts on, the executor runs only after the keeper has acknowledged every earlier
+        receipt and this call's intent (``announce``); otherwise ``ReceiptsUnacknowledged`` is
+        raised, the identity is released, and the invocation may be retried.
         An exception does not establish nonexecution: partial effects may already have happened.
         The original exception is re-raised after observing the error under the same action ID.
         Reusing an invocation/event identity is rejected before execution, including during an
@@ -234,14 +418,34 @@ class Session:
         observed_args = copy.deepcopy(args)
         hash_obj({"tool": tool, "args": observed_args, "metadata": context})
         identities = {(key, context[key]) for key in ("action_id", "event_id") if key in context}
-        with self._lock:
+
+        def refuse_reuse():
             if self._closing or self._summary is not None:
                 raise RuntimeError("session is closing or finalized")
             if identities & self._guard_identities or context.get("event_id") in self._events:
                 raise ValueError("invocation identity already used; guard cannot execute it again")
-            self._guard_identities.update(identities)
-            self._active_executors += 1
+
+        with self._lock:
+            refuse_reuse()                        # cheap refusals before waiting on the keeper
+        while True:
+            self.require_receipts_acknowledged()  # before any identity is consumed or effect runs
+            with self._lock:
+                if self._receipt_signer is not None and self._pending_receipts:
+                    continue                      # a concurrent record issued a receipt meanwhile
+                refuse_reuse()
+                # Reserved before announcing: a concurrent guard cannot announce the same
+                # invocation, and end() cannot commit between the intent and the record.
+                self._guard_identities.update(identities)
+                self._active_executors += 1
+                break
         try:
+            if self._receipt_signer is not None:
+                try:
+                    self._announce(tool, observed_args, context)
+                except BaseException:
+                    with self._lock:
+                        self._guard_identities.difference_update(identities)
+                    raise
             try:
                 result = executor()
             except Exception as error:
@@ -404,6 +608,7 @@ class Session:
                 self._closing = True
             try:
                 self._flush()
+                self._deliver_receipts()            # best effort: committing never hurts the user
                 pending = self.unshipped_seqs()
                 if pending:
                     raise StoreUnavailable(self.session_id, pending)
@@ -435,9 +640,14 @@ class Accountability:
     """Top-level SDK handle. Tool-agnostic — it mediates abstract actions, not any agent."""
 
     def __init__(self, provider_id: str, store=None, chain=None, provider_addr: str = None, *,
-                 checkpoint_records: int = 10, checkpoint_seconds: float = 30):
+                 checkpoint_records: int = 10, checkpoint_seconds: float = 30,
+                 receipt_sink=None, receipt_timeout: float = 5.0):
         if checkpoint_records < 1 or checkpoint_seconds <= 0:
             raise ValueError("checkpoint cadence must be positive")
+        if receipt_timeout <= 0:
+            raise ValueError("receipt timeout must be positive")
+        self.receipt_sink = receipt_sink    # the user's receipt keeper (aa_sdk.receipts); None = no receipts
+        self.receipt_timeout = receipt_timeout
         self.checkpoint_records = checkpoint_records
         self.checkpoint_seconds = checkpoint_seconds
         self.provider_id = provider_id
@@ -545,11 +755,19 @@ class Accountability:
         # bytes32-shaped id: usable directly on-chain AND reversible to the store key
         session_id = "0x" + os.urandom(32).hex()
         receipt = None
+        signer = None
+        if self.receipt_sink is not None:
+            chain_id = int(self.chain.w3.eth.chain_id) if self.chain else 0
+            escrow = self.chain.contract.address if self.chain else "0x" + "00" * 20
+            signer = ReceiptSigner(chain_id, escrow, session_id)
         if self.chain:
-            rcpt = self.chain.open_session(self.provider_addr, session_id, party)
+            rcpt = (self.chain.open_session(self.provider_addr, session_id, party, session_key=signer.address)
+                    if signer else self.chain.open_session(self.provider_addr, session_id, party))
             receipt = {"session_id": session_id, "open_tx": rcpt.transactionHash.hex(),
                        "escrow": self.chain.contract.address}
-        return Session(self, session_id, party, receipt=receipt)
+            if signer:
+                receipt["receipt_key"] = signer.address
+        return Session(self, session_id, party, receipt=receipt, _receipt_signer=signer)
 
     def self_check(self, records) -> dict:
         """Run every registered promise's predicate over a trace — exactly what the verifier does."""
@@ -564,4 +782,4 @@ class Accountability:
         return results
 
 
-__all__ = ["Accountability", "Session", "Promise", "StoreUnavailable", "HttpStore"]
+__all__ = ["Accountability", "Session", "Promise", "StoreUnavailable", "HttpStore", "ReceiptsUnacknowledged"]

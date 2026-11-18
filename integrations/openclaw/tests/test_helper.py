@@ -113,3 +113,17 @@ def test_store_outage_keeps_finalization_retryable(client, monkeypatch):
     store.fail = False
     assert client.post('/end', json={'native_session_id':'s1'}).json()['n_actions'] == 1
     assert len(store.records) == 1
+
+def test_gate_announces_the_started_invocation(client, tmp_path, monkeypatch):
+    from aa_sdk.receipts import LocalReceiptSink, ReceiptKeeper
+    keeper = ReceiptKeeper(tmp_path, key_for=lambda sid: helper.aa_openclaw.current('s1')[1].receipt_status()['key'])
+    monkeypatch.setattr(helper.aa_openclaw, 'sink_from_env', lambda chain: LocalReceiptSink(keeper))
+    assert start(client).json()['receipts_enabled'] is True
+    assert client.post('/gate', json={'native_session_id':'s1', 'action_id':'a1'}).status_code == 409   # no start yet
+    emit(client, 'execution_started')
+    assert client.post('/gate', json={'native_session_id':'s1', 'action_id':'a1'}).status_code == 200
+    sid = helper.aa_openclaw.current('s1')[1].session_id
+    assert keeper.latest(sid)['kind'] == 'intent'
+    emit(client, 'execution_completed', result={'ok':True})
+    assert keeper.intents(sid) == {} and keeper.latest(sid)['record_count'] == 1
+    assert client.post('/end', json={'native_session_id':'s1'}).status_code == 200

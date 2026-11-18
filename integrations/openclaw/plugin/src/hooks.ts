@@ -24,6 +24,7 @@ export type Observation = {
 };
 type State = {
   opened: boolean;
+  receipts: boolean;
   closing: boolean;
   closed: boolean;
   pending: Set<string>;
@@ -43,6 +44,7 @@ export function createAaHooks(opts: AaHookOptions) {
     if (!value) {
       value = {
         opened: false,
+        receipts: false,
         closing: false,
         closed: false,
         pending: new Set(),
@@ -80,7 +82,25 @@ export function createAaHooks(opts: AaHookOptions) {
   async function open(id: string, s: State) {
     if (s.opened) return true;
     if (s.closed || s.closing || !opts.party?.trim()) return false;
-    s.opened = await post("/session", { party: opts.party, native_session_id: id });
+    try {
+      const response = await fetchImpl(`${opts.helperUrl}/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ party: opts.party, native_session_id: id }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) {
+        warn(`helper /session: HTTP ${response.status}`);
+        return false;
+      }
+      const body = (typeof response.json === "function"
+        ? await response.json().catch(() => ({}))
+        : {}) as { receipts_enabled?: unknown };
+      s.receipts = body.receipts_enabled === true;
+      s.opened = true;
+    } catch (error) {
+      warn(`helper /session: ${String(error)}`);
+    }
     return s.opened;
   }
   async function drain(id: string, s: State) {
@@ -134,6 +154,15 @@ export function createAaHooks(opts: AaHookOptions) {
           block: true,
           blockReason:
             "Accountability coverage could not open before this invocation. Retry as a new invocation after the helper recovers.",
+        };
+      }
+      // Receipts: no invocation runs until the user's keeper has acknowledged every earlier record
+      // and this invocation's intent (the helper signs it over the started call's tool and args).
+      if (s.receipts && !(await post("/gate", { native_session_id: id, action_id: actionId }))) {
+        return {
+          block: true,
+          blockReason:
+            "The user's receipt keeper has not acknowledged every earlier record and this invocation's intent; it must not run.",
         };
       }
     },

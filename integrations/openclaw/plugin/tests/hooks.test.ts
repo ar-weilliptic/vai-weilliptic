@@ -198,3 +198,43 @@ test("initial open failure blocks dispatch and never replays the uncovered attem
   );
   await hooks.session_end({}, ctx());
 });
+
+test("with receipts on, an invocation is blocked until the keeper has acknowledged earlier records", async () => {
+  let gateOk = false;
+  const calls: string[] = [];
+  const gateBodies: unknown[] = [];
+  const fetchImpl = (async (url: string, init?: RequestInit) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path === "/gate") gateBodies.push(JSON.parse(String(init?.body)));
+    const ok = path !== "/gate" || gateOk;
+    return {
+      ok,
+      status: ok ? 200 : 503,
+      json: async () => (path === "/session" ? { session_id: "0x1", receipts_enabled: true } : {}),
+    } as Response;
+  }) as typeof fetch;
+  const hooks = createAaHooks({ helperUrl: "http://h", party: "0xu", fetchImpl, warn: () => {} });
+  await hooks.tool_observation(event("execution_started", JSON.stringify(["s1", "r1", "a1"])), ctx());
+  const blocked = await hooks.before_tool_call({ toolName: "exec", toolCallId: "a1" }, ctx());
+  assert.equal(blocked?.block, true);
+  assert.match(String(blocked?.blockReason), /receipt keeper/);
+  gateOk = true;
+  const allowed = await hooks.before_tool_call({ toolName: "exec", toolCallId: "a1" }, ctx());
+  assert.equal(allowed, undefined);
+  assert.equal(calls.filter((p) => p === "/gate").length, 2);
+  // The gate names the invocation, so the helper announces its intent before it runs.
+  assert.deepEqual(gateBodies[1], { native_session_id: "s1", action_id: JSON.stringify(["s1", "r1", "a1"]) });
+});
+
+test("without receipts the gate is never called", async () => {
+  const calls: string[] = [];
+  const fetchImpl = (async (url: string) => {
+    calls.push(new URL(url).pathname);
+    return { ok: true, status: 200, json: async () => ({ session_id: "0x1", receipts_enabled: false }) } as Response;
+  }) as typeof fetch;
+  const hooks = createAaHooks({ helperUrl: "http://h", party: "0xu", fetchImpl });
+  await hooks.tool_observation(event("execution_started", JSON.stringify(["s1", "r1", "a1"])), ctx());
+  assert.equal(await hooks.before_tool_call({ toolName: "exec", toolCallId: "a1" }, ctx()), undefined);
+  assert.equal(calls.includes("/gate"), false);
+});

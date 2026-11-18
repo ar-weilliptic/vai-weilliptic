@@ -4,7 +4,7 @@ Trace schema, predicate interface, registry, and identifiers. Imported by BOTH t
 (provider side) and the verifier, guaranteeing one predicate implementation (invariant I3).
 """
 from . import predicates  # noqa: F401  (importing registers the built-ins)
-from . import registry, policy_profiles
+from . import registry
 from .ids import canonical_bytes, hash_obj, keccak_hex, params_hash, predicate_hash
 from .params_spec import validate_params
 from .predicate import PredicateSpec, Verdict

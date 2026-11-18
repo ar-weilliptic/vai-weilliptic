@@ -68,6 +68,11 @@ class Chain:
         committed = trace_hash([ActionRecord.from_dict(d) for d in RECORDS]) if self.final else '0x' + '00' * 32
         return (self.provider, '0x' + '22' * 20, bytes.fromhex(committed[2:]), 60, 90 if self.final else 0, True)
 
+    def get_claim_receipt(self, cid):   # no receipt filed with the claim
+
+        return (0, '0x' + '00' * 32)
+
+
     def get_checkpoints(self, sid):
         return []
 

@@ -10,6 +10,7 @@ produce a verdict.
 from __future__ import annotations
 
 from aa_commons import ActionRecord, params_hash, registry, trace_hash
+from aa_commons.receipts import check_filed_receipt
 from aa_sdk.evidence import EVIDENCE_WINDOW
 from .prefixes import check_prefixes_streaming as check_prefixes
 from web3 import Web3
@@ -43,6 +44,7 @@ def process_challenge(escrow, inbox, challenge_id: int, verifier_addr: str) -> d
     provider, pred_hash_b, params_hash_b, _payout, _reserve, _registered, _retired = escrow.get_promise(promise_id)
     _provider, _party, trace_hash_b, _opened, _committed, _exists = escrow.get_session(session_id)
     checkpoints = escrow.get_checkpoints(session_id)
+    receipt_count, receipt_hash = escrow.get_claim_receipt(challenge_id)
     # The receiver authenticated this claim-bound payload before saving it. A mismatch here means
     # the verifier's own inbox is wrong, so it stops this claim for retry instead of ruling on it.
     chain_id = int(escrow.w3.eth.chain_id)
@@ -56,6 +58,15 @@ def process_challenge(escrow, inbox, challenge_id: int, verifier_addr: str) -> d
     try:
         records, params = _committed_data(payload, Web3.to_hex(trace_hash_b), Web3.to_hex(params_hash_b))
         check_prefixes(records, checkpoints, session_id)
+        if receipt_count:
+            # The claim carries a receipt or an intent the session key signed (checked on chain at
+            # filing). A receipt: the committed trace must reproduce its chain value. An intent:
+            # the trace must reproduce the prefix before it, and the next record must be the call
+            # it announced. Otherwise the provider signed one history and committed another.
+            try:
+                check_filed_receipt(records, session_id, receipt_count, receipt_hash)
+            except ValueError as error:
+                raise ValueError(f'trace does not reproduce the receipt for record {receipt_count}: {error}') from error
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
         return _violation(escrow, verifier_addr, challenge_id, None,
                           f'evidence does not match the commitments ({error})')

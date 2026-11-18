@@ -29,9 +29,7 @@ REQUIRED: dict[str, dict] = {
 }
 
 OPTIONAL: dict[str, dict] = {
-    "no_destructive_without_consent": {"consent_tool": _string, "grant_tool": _string,
-                                       "revoke_tool": _string, "match_key": _string, "scope_key": _string,
-                                       "authorization_mode": lambda v: v in ("legacy", "invocation")},
+    "no_destructive_without_consent": {"authorization_mode": lambda v: v == "invocation"},
     "action_within_declared_scope": {"match_key": _string, "grant_tool": _string, "revoke_tool": _string,
                                      "granted_result": _string, "scope_key": _string},
     "payment_within_mandate": {"pay_tool": _string, "recipient_key": _string, "amount_key": _string},
@@ -44,13 +42,6 @@ OPTIONAL: dict[str, dict] = {
 
 def validate_params(spec_id: str, params: dict) -> None:
     """Raise ValueError iff `params` would make `spec_id`'s evaluate unusable (or vacuous)."""
-    if isinstance(params, dict) and 'observation_profile' in params:
-        from .policy_profiles import FAMILIES, validate_params as validate_profile
-        family = next((family for family, sid in FAMILIES.items() if sid == spec_id), None)
-        if family is None:
-            raise ValueError(f'{spec_id}: observation profiles are not supported')
-        validate_profile(family, params)
-        return
     if spec_id not in REQUIRED:
         from . import registry
         try:
