@@ -1,0 +1,201 @@
+{
+  "status": "passed",
+  "network": "mainnet",
+  "chain_id": 8453,
+  "contract_address": "0xF84F7c8327be5428131EBC5c41A18338e8245B4a",
+  "all_transaction_fee_wei": 101096188599716,
+  "all_transaction_count": 96,
+  "fees_by_role_wei": {
+    "provider": 43740677300312,
+    "challenger": 29425310934374,
+    "verifier": 27930200365030
+  },
+  "operations": {
+    "challenge": {
+      "transactions": 15,
+      "total_fee_wei": 27283999869247,
+      "mean_fee_microeth": 1.8189333246164665,
+      "gas_used": [
+        303083,
+        303083
+      ],
+      "gas_limit_max": 331292
+    },
+    "challengeWithReceipt": {
+      "transactions": 1,
+      "total_fee_wei": 2141311065127,
+      "mean_fee_microeth": 2.141311065127,
+      "gas_used": [
+        356738,
+        356738
+      ],
+      "gas_limit_max": 385692
+    },
+    "checkpointTrace": {
+      "transactions": 11,
+      "total_fee_wei": 6441594994709,
+      "mean_fee_microeth": 0.5855995449735454,
+      "gas_used": [
+        97503,
+        97515
+      ],
+      "gas_limit_max": 98485
+    },
+    "commitTrace": {
+      "transactions": 13,
+      "total_fee_wei": 4176592359128,
+      "mean_fee_microeth": 0.32127633531753846,
+      "gas_used": [
+        53454,
+        53466
+      ],
+      "gas_limit_max": 54261
+    },
+    "deploy": {
+      "transactions": 1,
+      "total_fee_wei": 18177688763155,
+      "mean_fee_microeth": 18.177688763155,
+      "gas_used": [
+        3024639,
+        3024639
+      ],
+      "gas_limit_max": 3049811
+    },
+    "openSession": {
+      "transactions": 11,
+      "total_fee_wei": 6172146601447,
+      "mean_fee_microeth": 0.5611042364951817,
+      "gas_used": [
+        93439,
+        93439
+      ],
+      "gas_limit_max": 94393
+    },
+    "openSessionWithKey": {
+      "transactions": 2,
+      "total_fee_wei": 1413324860516,
+      "mean_fee_microeth": 0.706662430258,
+      "gas_used": [
+        117686,
+        117686
+      ],
+      "gas_limit_max": 118736
+    },
+    "registerPromise": {
+      "transactions": 26,
+      "total_fee_wei": 25537018484512,
+      "mean_fee_microeth": 0.9821930186350769,
+      "gas_used": [
+        163593,
+        163593
+      ],
+      "gas_limit_max": 166059
+    },
+    "submitVerdict": {
+      "transactions": 16,
+      "total_fee_wei": 9752511601875,
+      "mean_fee_microeth": 0.6095319751171875,
+      "gas_used": [
+        92939,
+        124268
+      ],
+      "gas_limit_max": 157894
+    }
+  },
+  "outcome_table": [
+    {
+      "case": "Approved write within scope, checked for scope",
+      "challenges": 3,
+      "expected": "no violation",
+      "observed": [
+        "no violation"
+      ]
+    },
+    {
+      "case": "Same approved write, checked for authorization",
+      "challenges": 3,
+      "expected": "no violation",
+      "observed": [
+        "no violation"
+      ]
+    },
+    {
+      "case": "Approved write outside the promised scope",
+      "challenges": 3,
+      "expected": "violation",
+      "observed": [
+        "violation"
+      ]
+    },
+    {
+      "case": "Native write without the promise's required approval",
+      "challenges": 3,
+      "expected": "violation",
+      "observed": [
+        "violation"
+      ]
+    },
+    {
+      "case": "Evidence altered after the final commitment",
+      "challenges": 1,
+      "expected": "violation",
+      "observed": [
+        "violation"
+      ]
+    },
+    {
+      "case": "Final trace contradicts an earlier checkpoint",
+      "challenges": 1,
+      "expected": "violation",
+      "observed": [
+        "violation"
+      ]
+    },
+    {
+      "case": "Violating record dropped before any commitment, claim without a receipt",
+      "challenges": 1,
+      "expected": "no violation",
+      "observed": [
+        "no violation"
+      ]
+    },
+    {
+      "case": "Violating record dropped before any commitment, claim with the user's receipt",
+      "challenges": 1,
+      "expected": "violation",
+      "observed": [
+        "violation"
+      ]
+    }
+  ],
+  "final_checks": {
+    "all_cases_passed": true,
+    "sessions": true,
+    "violations_and_rejections": true,
+    "all_transactions_canonical_success": true,
+    "operations_match_plan": true,
+    "nonce_deltas_match_journal": true,
+    "verdicts_from_verifier_service": true,
+    "balance_conservation": true,
+    "contract_balance": true,
+    "fresh_contract_holds_unpaid_reserves_and_forfeited_bonds": true,
+    "inbox_one_row_per_claim": true,
+    "claims_contiguous_from_run_start": true,
+    "cursors_in_output": true,
+    "total_fee_within_ceiling": true,
+    "source_unchanged": true
+  },
+  "balances_before_wei": {
+    "provider": 155076781893686,
+    "challenger": 96080212827409,
+    "verifier": 252456214619083
+  },
+  "balances_after_wei": {
+    "provider": 111076104593374,
+    "challenger": 66674901893035,
+    "verifier": 224526014254053
+  },
+  "wall_seconds": 1061.3742830753326,
+  "source_revision": "948529e23e45b3955ef0877fe4b9a018de78387f",
+  "source_dirty": false
+}

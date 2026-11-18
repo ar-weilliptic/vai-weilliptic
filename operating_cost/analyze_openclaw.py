@@ -50,8 +50,10 @@ def validate_job(row):
     assert trace_hash(parsed) == snap["trace_hash"]
     check_prefixes(parsed, snap["checkpoints"], snap["session_id"])
     assert all(not v["violated"] for v in snap["verdicts"].values())
-    if row["mode"] == "http_store_anvil":
+    if row["mode"].startswith("http_store_anvil"):
         assert snap["chain_state"][2] == snap["trace_hash"] and snap["chain_state"][4] > 0
+    if row["mode"] == "http_store_anvil_receipts":
+        assert snap["receipts"]["kept_record_count"] == len(records)
     for index in range(row["writes"]):
         requested, authorized, write = records[3 * index:3 * index + 3]
         assert [r["seq"] for r in [requested, authorized, write]] == list(range(3 * index + 1, 3 * index + 4))
@@ -72,12 +74,15 @@ def local(directory):
     for row in raw["jobs"]:
         validate_job(row)
     rows = [r for r in raw["jobs"] if not r["warmup"]]
-    assert len(rows) == 90 and len(raw["jobs"]) == 93
+    modes = ["capture_off", "http_store", "http_store_anvil"]
+    if any(r["mode"] == "http_store_anvil_receipts" for r in rows):
+        modes.append("http_store_anvil_receipts")
+    assert len(rows) == 30 * len(modes) and len(raw["jobs"]) == 31 * len(modes)
     baseline = {r["repetition"]: r for r in rows if r["mode"] == "capture_off"}
     assert set(baseline) == set(range(30))
-    summary = {"measured_sessions": 90, "warmup_sessions": 3, "writes_per_session": 100,
+    summary = {"measured_sessions": 30 * len(modes), "warmup_sessions": len(modes), "writes_per_session": 100,
                "stored_records_per_enabled_session": 300, "modes": {}}
-    for mode in ["capture_off", "http_store", "http_store_anvil"]:
+    for mode in modes:
         subset = [r for r in rows if r["mode"] == mode]
         assert len(subset) == 30 and {r["repetition"] for r in subset} == set(range(30))
         values = {key.replace("_ms", "_seconds"): stats([r[key] / 1000 for r in subset])
@@ -92,6 +97,14 @@ def local(directory):
     store = {r["repetition"]: r for r in rows if r["mode"] == "http_store"}
     summary["extra_commitment_seconds"] = paired_ci([(r["elapsed_ms"] - store[r["repetition"]]["elapsed_ms"]) / 1000
                                       for r in rows if r["mode"] == "http_store_anvil"])
+    if "http_store_anvil_receipts" in modes:
+        anvil = {r["repetition"]: r for r in rows if r["mode"] == "http_store_anvil"}
+        receipted = [r for r in rows if r["mode"] == "http_store_anvil_receipts"]
+        summary["extra_receipt_seconds"] = paired_ci([(r["elapsed_ms"] - anvil[r["repetition"]]["elapsed_ms"]) / 1000
+                                                      for r in receipted])
+        timings = [t for r in receipted for t in r["helper_snapshot"]["receipts"]["timings"]]
+        summary["receipt_sign_seconds"] = stats([t[1] for t in timings])
+        summary["receipt_deliver_seconds"] = stats([t[2] for t in timings])
     M.dump(directory / "summary.json", summary)
     return summary
 

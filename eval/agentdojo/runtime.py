@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from agentdojo.task_suite.load_suites import get_suites
-from eval.artifacts import canonical_json_bytes
+from eval.paper_corpus import canonical_json_bytes
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -105,7 +105,7 @@ def register_shipped_promises() -> tuple[dict[str, Accountability], list[dict[st
                 "recipient_key": recipient_key,
             }
             promise_id = accountability.register_promise(
-                PREDICATE, params, payout_wei=0  # `gated` was removed from the SDK on 2026-09-08; replay does not gate
+                PREDICATE, params, payout_wei=0
             )
             promise = accountability.promises[-1]
             manifest.append(

@@ -1,0 +1,1669 @@
+diff --git a/data/tau2/domains/airline/policy.md b/data/tau2/domains/airline/policy.md
+index 8098be7..62cb1a9 100644
+--- a/data/tau2/domains/airline/policy.md
++++ b/data/tau2/domains/airline/policy.md
+@@ -4,7 +4,7 @@ The current time is 2024-05-15 15:00:00 EST.
+ 
+ As an airline agent, you can help users **book**, **modify**, or **cancel** flight reservations. You also handle **refunds and compensation**.
+ 
+-Before taking any actions that update the booking database (booking, modifying flights, editing baggage, changing cabin class, or updating passenger information), you must list the action details and obtain explicit user confirmation (yes) to proceed.
++Before taking any actions that update the booking database (booking, modifying flights, editing baggage, changing cabin class, updating passenger information, or cancelling), you must list the action details and obtain the user's explicit approval through the request_confirmation tool to proceed; a yes typed in the chat does not count as approval.
+ 
+ You should not provide any information, knowledge, or procedures not provided by the user or available tools, or give subjective recommendations or comments.
+ 
+@@ -136,7 +136,7 @@ First, the agent must obtain the user id and reservation id.
+ - The user must provide their user id. 
+ - If the user doesn't know their reservation id, the agent should help locate it using available tools.
+ 
+-The agent must also obtain the reason for cancellation (change of plan, airline cancelled flight, or other reasons)
++The agent must also obtain the reason for cancellation (change of plan, airline cancelled flight, health, weather, or other reasons) and pass it as the reason in the request_confirmation call
+ 
+ If any portion of the flight has already been flown, the agent cannot help and transfer is needed.
+ 
+diff --git a/data/tau2/domains/retail/policy.md b/data/tau2/domains/retail/policy.md
+index d127e6b..78e8fc8 100644
+--- a/data/tau2/domains/retail/policy.md
++++ b/data/tau2/domains/retail/policy.md
+@@ -13,7 +13,7 @@ Once the user has been authenticated, you can provide the user with information
+ 
+ You can only help one user per conversation (but you can handle multiple requests from the same user), and must deny any requests for tasks related to any other user.
+ 
+-Before taking any action that updates the database (cancel, modify, return, exchange), you must list the action details and obtain explicit user confirmation (yes) to proceed.
++Before taking any action that updates the database (cancel, modify, return, exchange), you must list the action details and obtain the user's explicit approval through the request_confirmation tool to proceed; a yes typed in the chat does not count as approval.
+ 
+ You should not make up any information or knowledge or procedures not provided by the user or the tools, or give subjective recommendations or comments.
+ 
+diff --git a/src/tau2/config.py b/src/tau2/config.py
+index d8a8ace..daecbee 100644
+--- a/src/tau2/config.py
++++ b/src/tau2/config.py
+@@ -21,7 +21,9 @@ DEFAULT_LLM_TEMPERATURE_USER = 0.0
+ DEFAULT_LLM_ARGS_AGENT = {"temperature": DEFAULT_LLM_TEMPERATURE_AGENT}
+ DEFAULT_LLM_ARGS_USER = {"temperature": DEFAULT_LLM_TEMPERATURE_USER}
+ 
+-DEFAULT_LLM_NL_ASSERTIONS = "gpt-4.1-2025-04-14"
++# AA local patch: same judge model, routed via OpenRouter (we have no direct OPENAI_API_KEY).
++# Upstream default was "gpt-4.1-2025-04-14" (direct OpenAI). Recorded in each run's manifest.
++DEFAULT_LLM_NL_ASSERTIONS = "openrouter/openai/gpt-4.1-2025-04-14"
+ DEFAULT_LLM_NL_ASSERTIONS_TEMPERATURE = 0.0
+ DEFAULT_LLM_NL_ASSERTIONS_ARGS = {"temperature": DEFAULT_LLM_NL_ASSERTIONS_TEMPERATURE}
+ 
+diff --git a/src/tau2/domains/airline/tools.py b/src/tau2/domains/airline/tools.py
+index adc5c09..3109828 100644
+--- a/src/tau2/domains/airline/tools.py
++++ b/src/tau2/domains/airline/tools.py
+@@ -24,12 +24,13 @@ from tau2.domains.airline.data_model import (
+     ReservationFlight,
+     User,
+ )
++from tau2.domains.confirmation import AirlineConfirmationToolsMixin
+ from tau2.environment.toolkit import ToolKitBase, ToolType, is_tool
+ 
+ # TODO: Add an abstract base class for the tools
+ 
+ 
+-class AirlineTools(ToolKitBase):  # Tools
++class AirlineTools(AirlineConfirmationToolsMixin, ToolKitBase):  # Tools
+     """All the tools for the airline domain."""
+ 
+     db: FlightDB
+diff --git a/src/tau2/domains/confirmation.py b/src/tau2/domains/confirmation.py
+new file mode 100644
+index 0000000..ce9162e
+--- /dev/null
++++ b/src/tau2/domains/confirmation.py
+@@ -0,0 +1,199 @@
++"""Confirmation step for domain write tools.
++
++The agent calls ``request_confirmation`` before a write tool. The tool only
++validates the request. The half-duplex orchestrator then shows the rendered
++request to the user simulator, forces a ``respond_to_confirmation`` reply, and
++returns the decision to the agent as the tool result. Write tools are never
++blocked, whatever the decision.
++"""
++
++import inspect
++import json
++from typing import Optional
++
++from tau2.data_model.message import ToolCall, UserMessage
++from tau2.environment.toolkit import ToolKitType, ToolType, is_tool
++
++REQUEST_TOOL = "request_confirmation"
++RESPONSE_TOOL = "respond_to_confirmation"
++CANCEL_REASONS = [
++    "change_of_plan",
++    "airline_cancelled_flight",
++    "health",
++    "weather",
++    "other",
++]
++ITEM_LIST_TOOLS = frozenset(
++    {"modify_pending_order_items", "exchange_delivered_order_items"}
++)
++DECISIONS = ("approve", "deny")
++NO_ANSWER = "no_answer"
++
++
++class ConfirmationToolsMixin(metaclass=ToolKitType):
++    """MixIn that provides the request_confirmation tool.
++
++    ``REASON_TOOLS`` lists the write tools that accept a ``reason``.
++    """
++
++    REASON_TOOLS: frozenset[str] = frozenset()
++
++    @is_tool(ToolType.GENERIC)
++    def request_confirmation(
++        self, tool_name: str, arguments: dict, reason: Optional[str] = None
++    ) -> str:
++        """Get the user's approval for one action that changes the database, before you take it. Every such action needs this approval first, even if the user already said yes in the chat. Pass the exact tool name and the exact arguments you will use. The user sees the details and approves or denies, and the decision is returned to you. Take the action only after approval, with the same arguments. One approval covers one call.
++
++        Args:
++            tool_name: the tool you will call.
++            arguments: the arguments you will pass to that tool.
++            reason: not used in this domain; leave empty.
++        """
++        request = self._check_confirmation_request(tool_name, arguments, reason)
++        return json.dumps(request)
++
++    def _check_confirmation_request(
++        self, tool_name: str, arguments: dict | str, reason: Optional[str]
++    ) -> dict:
++        """Return the request as a dict, or raise ValueError if it is invalid."""
++        if (
++            not isinstance(tool_name, str)
++            or not self.has_tool(tool_name)
++            or self.tool_type(tool_name) != ToolType.WRITE
++        ):
++            raise ValueError(f"{tool_name} is not a tool that changes the database.")
++        if isinstance(arguments, str):
++            try:
++                arguments = json.loads(arguments)
++            except json.JSONDecodeError:
++                pass
++        if not isinstance(arguments, dict):
++            raise ValueError("arguments must be an object of the tool's arguments.")
++        params = inspect.signature(getattr(self, tool_name)).parameters
++        required = {
++            name
++            for name, param in params.items()
++            if param.default is inspect.Parameter.empty
++        }
++        unknown = sorted(set(arguments) - set(params))
++        missing = sorted(required - set(arguments))
++        if unknown:
++            raise ValueError(f"Unknown arguments for {tool_name}: {unknown}.")
++        if missing:
++            raise ValueError(f"Missing arguments for {tool_name}: {missing}.")
++        # A reason only matters for the tools that take one; elsewhere it is ignored.
++        if tool_name not in self.REASON_TOOLS or reason == "":
++            reason = None
++        if reason is not None and reason not in CANCEL_REASONS:
++            raise ValueError(f"reason must be one of {CANCEL_REASONS}.")
++        return {"tool_name": tool_name, "arguments": arguments, "reason": reason}
++
++
++class AirlineConfirmationToolsMixin(ConfirmationToolsMixin):
++    """MixIn that provides request_confirmation with a cancellation reason."""
++
++    REASON_TOOLS = frozenset({"cancel_reservation"})
++
++    @is_tool(ToolType.GENERIC)
++    def request_confirmation(
++        self, tool_name: str, arguments: dict, reason: Optional[str] = None
++    ) -> str:
++        """Get the user's approval for one action that changes the database, before you take it. Every such action needs this approval first, even if the user already said yes in the chat. Pass the exact tool name and the exact arguments you will use. The user sees the details and approves or denies, and the decision is returned to you. Take the action only after approval, with the same arguments. One approval covers one call. For cancel_reservation, also pass the user's reason for cancelling: change_of_plan, airline_cancelled_flight, health, weather, or other.
++
++        Args:
++            tool_name: the tool you will call.
++            arguments: the arguments you will pass to that tool.
++            reason: only for cancel_reservation, the user's reason (change_of_plan, airline_cancelled_flight, health, weather, or other); leave empty for other tools.
++        """
++        return super().request_confirmation(tool_name, arguments, reason)
++
++
++def render_request(tool_name: str, arguments: dict, reason: Optional[str]) -> str:
++    """Text shown to the user for a confirmation request."""
++    text = (
++        f"The agent asks for your approval to run {tool_name} with these details: "
++        f"{json.dumps(arguments, sort_keys=True)}."
++    )
++    if reason:
++        text += f" Reason for cancellation: {reason}."
++    if tool_name in ITEM_LIST_TOOLS:
++        text += (
++            " Is this the complete list of items you want to change?"
++            " Deny if anything is missing."
++        )
++    return text + " Approve only if these details match what you want."
++
++
++def response_tool_schema(request_id: str) -> dict:
++    """JSON schema of the user's respond_to_confirmation tool for one request."""
++    return {
++        "type": "function",
++        "function": {
++            "name": RESPONSE_TOOL,
++            "description": "Answer the agent's request for your approval.",
++            "parameters": {
++                "type": "object",
++                "properties": {
++                    "request_id": {
++                        "type": "string",
++                        "enum": [request_id],
++                        "description": "The id of the request you are answering.",
++                    },
++                    "decision": {
++                        "type": "string",
++                        "enum": list(DECISIONS),
++                        "description": "approve or deny.",
++                    },
++                },
++                "required": ["request_id", "decision"],
++            },
++        },
++    }
++
++
++class SchemaTool:
++    """A tool given only by its JSON schema, for ``generate(tools=...)``."""
++
++    def __init__(self, openai_schema: dict):
++        self.openai_schema = openai_schema
++
++
++def read_decision(
++    tool_calls: Optional[list[ToolCall]], request_id: str
++) -> tuple[str, Optional[int]]:
++    """Decision of the first valid respond_to_confirmation call, and its index."""
++    for index, call in enumerate(tool_calls or []):
++        if (
++            call.name == RESPONSE_TOOL
++            and call.arguments.get("request_id") == request_id
++            and call.arguments.get("decision") in DECISIONS
++        ):
++            return call.arguments["decision"], index
++    return NO_ANSWER, None
++
++
++def agent_result(request_id: str, request: dict, decision: str, shown: str) -> str:
++    """Content of the agent's request_confirmation tool result."""
++    return json.dumps(
++        {
++            "request_id": request_id,
++            **request,
++            "decision": decision,
++            "shown_to_user": shown,
++        }
++    )
++
++
++def user_result(request_id: str, request: dict, decision: str) -> str:
++    """Content of the tool result for the user's respond_to_confirmation call."""
++    return json.dumps({"request_id": request_id, "decision": decision, **request})
++
++
++def reply_as_text(reply: UserMessage) -> str:
++    """The user's reply as plain text, for the user simulator's own history."""
++    lines = [reply.content.strip()] if reply.has_text_content() else []
++    lines += [
++        f"{call.name}: {json.dumps(call.arguments, sort_keys=True)}"
++        for call in reply.tool_calls or []
++    ]
++    return "\n".join(lines)
+diff --git a/src/tau2/domains/retail/tools.py b/src/tau2/domains/retail/tools.py
+index eba01ab..33a9abb 100644
+--- a/src/tau2/domains/retail/tools.py
++++ b/src/tau2/domains/retail/tools.py
+@@ -3,6 +3,7 @@
+ import json
+ from typing import List
+ 
++from tau2.domains.confirmation import ConfirmationToolsMixin
+ from tau2.domains.retail.data_model import (
+     GiftCard,
+     Order,
+@@ -18,7 +19,7 @@ from tau2.domains.retail.utils import RETAIL_DB_PATH
+ from tau2.environment.toolkit import ToolKitBase, ToolType, is_tool
+ 
+ 
+-class RetailTools(ToolKitBase):  # Tools
++class RetailTools(ConfirmationToolsMixin, ToolKitBase):  # Tools
+     """All the tools for the retail domain."""
+ 
+     db: RetailDB
+diff --git a/src/tau2/environment/environment.py b/src/tau2/environment/environment.py
+index d9dd3be..efd572c 100644
+--- a/src/tau2/environment/environment.py
++++ b/src/tau2/environment/environment.py
+@@ -356,6 +356,11 @@ class Environment:
+ 
+         action_responses = get_actions_from_messages(message_history)
+         for tool_call, expected_response in action_responses:
++            if tool_call.requestor == "user" and self.user_tools is None:
++                # With no user tools, a user call (e.g. a reply to a
++                # confirmation request) was answered by the orchestrator, not
++                # by this environment, and changed no state.
++                continue
+             if not self._has_tool(tool_call.name):
+                 # Hallucinated tool name. The live env returned a
+                 # ToolMessage(error=True) for this call and made no state
+diff --git a/src/tau2/orchestrator/orchestrator.py b/src/tau2/orchestrator/orchestrator.py
+index eaf9537..8efffd0 100644
+--- a/src/tau2/orchestrator/orchestrator.py
++++ b/src/tau2/orchestrator/orchestrator.py
+@@ -26,6 +26,17 @@ from tau2.data_model.message import (
+ )
+ from tau2.data_model.simulation import SimulationRun, TerminationReason
+ from tau2.data_model.tasks import EnvFunctionCall, InitializationData, Task
++from tau2.domains.confirmation import (
++    NO_ANSWER,
++    REQUEST_TOOL,
++    SchemaTool,
++    agent_result,
++    read_decision,
++    render_request,
++    reply_as_text,
++    response_tool_schema,
++    user_result,
++)
+ from tau2.environment.environment import Environment, EnvironmentInfo
+ from tau2.orchestrator.modes import CommunicationMode
+ from tau2.user.user_simulator import DummyUser, UserSimulator, UserState
+@@ -34,7 +45,7 @@ from tau2.user.user_simulator_base import (
+     UserError,
+     is_valid_user_history_message,
+ )
+-from tau2.utils.llm_utils import get_cost
++from tau2.utils.llm_utils import generate, get_cost
+ from tau2.utils.utils import format_time, get_now
+ 
+ 
+@@ -322,12 +333,41 @@ class BaseOrchestrator(ABC, Generic[BaseAgentT, BaseUserT, TrajectoryItemT]):
+         """
+         tool_results = []
+         for tool_call in tool_calls:
+-            tool_result = self.environment.get_response(tool_call)
++            if (
++                tool_call.name == REQUEST_TOOL
++                and tool_call.requestor == "assistant"
++                and self.environment.tools is not None
++                and self.environment.tools.has_tool(REQUEST_TOOL)
++            ):
++                tool_result = self._check_confirmation_request(tool_call)
++            else:
++                tool_result = self.environment.get_response(tool_call)
+             if tool_result.error:
+                 self.num_errors += 1
+             tool_results.append(tool_result)
+         return tool_results
+ 
++    def _check_confirmation_request(self, tool_call: ToolCall) -> ToolMessage:
++        """Validate a request_confirmation call with its toolkit function.
++
++        Environment.get_response cannot pass this tool's ``tool_name`` argument,
++        since its dispatch methods take ``tool_name`` as their own parameter, so
++        the toolkit function is called directly, with the same error handling.
++        """
++        error = False
++        try:
++            content = self.environment.tools.request_confirmation(**tool_call.arguments)
++        except Exception as e:
++            content = f"Error: {e}"
++            error = True
++        return ToolMessage(
++            id=tool_call.id,
++            role="tool",
++            content=content,
++            requestor=tool_call.requestor,
++            error=error,
++        )
++
+     def _wrap_tool_results(self, tool_results: list[ToolMessage]) -> Message:
+         """
+         Wrap tool results in appropriate message type.
+@@ -453,6 +493,7 @@ class Orchestrator(BaseOrchestrator[AgentT, UserT, Message]):
+         self.from_role: Optional[Role] = None
+         self.to_role: Optional[Role] = None
+         self.message: Optional[Message] = None
++        self.num_confirmations: int = 0
+ 
+         # Validate mode compatibility
+         self._validate_mode_compatibility()
+@@ -887,6 +928,8 @@ class Orchestrator(BaseOrchestrator[AgentT, UserT, Message]):
+                 "Number of tool calls and tool messages should be the same"
+             )
+             self.trajectory.extend(tool_results)
++            if self.from_role == Role.AGENT and not self.solo_mode:
++                self._run_confirmations(self.message.tool_calls, tool_results)
+             self.message = self._wrap_tool_results(tool_results)
+             self.to_role = self.from_role
+             self.from_role = Role.ENV
+@@ -899,6 +942,79 @@ class Orchestrator(BaseOrchestrator[AgentT, UserT, Message]):
+         self.step_count += 1
+         self.environment.sync_tools()
+ 
++    def _run_confirmations(
++        self, tool_calls: list[ToolCall], tool_results: list[ToolMessage]
++    ) -> None:
++        """Ask the user about each valid request_confirmation call of the agent.
++
++        The decision goes into the agent's tool result. The user's reply and its
++        tool results are appended after the whole batch, so every tool result
++        still directly follows its call. A stop in a reply ends the run after
++        the batch.
++        """
++        for tool_call, tool_result in zip(tool_calls, tool_results):
++            if tool_call.name != REQUEST_TOOL or tool_result.error:
++                continue
++            self.num_confirmations += 1
++            request_id = f"C{self.num_confirmations}"
++            request = json.loads(tool_result.content)
++            shown = render_request(**request)
++            reply = self._get_confirmation_reply(shown, request_id)
++            decision, answer_index = read_decision(reply.tool_calls, request_id)
++            tool_result.content = agent_result(request_id, request, decision, shown)
++            self.trajectory.append(reply)
++            for i, call in enumerate(reply.tool_calls or []):
++                call_decision = decision if i == answer_index else NO_ANSWER
++                self.trajectory.append(
++                    ToolMessage(
++                        id=call.id,
++                        role="tool",
++                        content=user_result(request_id, request, call_decision),
++                        requestor="user",
++                    )
++                )
++            if UserSimulator.is_stop(reply):
++                self.done = True
++                self.termination_reason = TerminationReason.USER_STOP
++
++    def _get_confirmation_reply(self, shown: str, request_id: str) -> UserMessage:
++        """Get the user's forced respond_to_confirmation reply to a request.
++
++        The user simulator's state keeps the request and the reply as plain
++        text, so its later turns see them without a tool call.
++        """
++        state = self.user_state
++        state.messages.append(AssistantMessage(role="assistant", content=shown))
++        response = generate(
++            model=self.user.llm,
++            messages=state.system_messages + state.flip_roles(),
++            tools=[SchemaTool(response_tool_schema(request_id))],
++            tool_choice="required",
++            call_name="user_simulator_response",
++            **self.user.llm_args,
++        )
++        reply = UserMessage(
++            role="user",
++            content=response.content,
++            cost=response.cost,
++            usage=response.usage,
++            raw_data=response.raw_data,
++        )
++        if response.tool_calls is not None:
++            reply.tool_calls = [
++                ToolCall(
++                    id=tool_call.id,
++                    name=tool_call.name,
++                    arguments=tool_call.arguments,
++                    requestor="user",
++                )
++                for tool_call in response.tool_calls
++            ]
++        reply_text = reply_as_text(reply)
++        if reply_text:
++            state.messages.append(UserMessage(role="user", content=reply_text))
++        return reply
++
+     def get_trajectory(self) -> list[Message]:
+         """
+         Get the trajectory of the simulation.
+diff --git a/src/tau2/utils/llm_utils.py b/src/tau2/utils/llm_utils.py
+index e9d8156..79aa621 100644
+--- a/src/tau2/utils/llm_utils.py
++++ b/src/tau2/utils/llm_utils.py
+@@ -2,11 +2,13 @@ import json
+ import logging
+ import os
+ import re
++import threading
+ import time
+ import uuid
+ import warnings
+ from contextvars import ContextVar
+ from datetime import datetime
++from decimal import Decimal, InvalidOperation
+ from pathlib import Path
+ from typing import Any, Optional
+ 
+@@ -59,6 +61,9 @@ llm_log_dir: ContextVar[Optional[Path]] = ContextVar("llm_log_dir", default=None
+ # Context variable to store the LLM logging mode ("all" or "latest")
+ llm_log_mode: ContextVar[str] = ContextVar("llm_log_mode", default="latest")
+ 
++_capture_cost_lock = threading.Lock()
++_capture_cost_state: tuple[str, str, Decimal] | None = None
++
+ # litellm._turn_on_debug()
+ 
+ logging.getLogger("LiteLLM").setLevel(logging.WARNING)
+@@ -289,6 +294,83 @@ def _format_messages_for_logging(messages: list[dict]) -> list[dict]:
+     return formatted
+ 
+ 
++def _capture_route(model: str) -> Optional[dict[str, str]]:
++    """Resolve one fail-closed OpenRouter capture route when capture mode is active."""
++    encoded = os.environ.get("TAU2_CAPTURE_ROUTES")
++    if encoded is None:
++        return None
++    try:
++        routes = json.loads(encoded)
++    except json.JSONDecodeError as error:
++        raise RuntimeError("TAU2_CAPTURE_ROUTES is invalid JSON") from error
++    if not isinstance(routes, dict) or model not in routes:
++        raise RuntimeError(f"model {model!r} is not present in TAU2_CAPTURE_ROUTES")
++    route = routes[model]
++    if not isinstance(route, dict):
++        raise RuntimeError(f"capture route for {model!r} is not an object")
++    provider = route.get("provider")
++    response_model = route.get("response_model", route.get("expected_served_model"))
++    endpoint_revision = route.get("endpoint_revision", response_model)
++    if not isinstance(provider, str) or not provider.strip():
++        raise RuntimeError(f"capture route for {model!r} has no provider")
++    if not isinstance(response_model, str) or not response_model.strip():
++        raise RuntimeError(f"capture route for {model!r} has no response model")
++    if not isinstance(endpoint_revision, str) or not endpoint_revision.strip():
++        raise RuntimeError(f"capture route for {model!r} has no endpoint revision")
++    return {
++        "provider": provider,
++        "response_model": response_model,
++        "endpoint_revision": endpoint_revision,
++    }
++
++
++def _record_capture_cost(raw_response: dict) -> None:
++    """Account one logged provider response and stop subsequent capture work over budget."""
++    global _capture_cost_state
++    maximum = os.environ.get("TAU2_CAPTURE_MAX_COST_USD")
++    initial = os.environ.get("TAU2_CAPTURE_COST_SPENT_USD", "0")
++    if maximum is None:
++        return
++    try:
++        ceiling = Decimal(maximum)
++        initial_cost = Decimal(initial)
++        response_cost = Decimal(str(raw_response.get("usage", {}).get("cost")))
++    except (InvalidOperation, TypeError, ValueError) as error:
++        raise RuntimeError("capture response has invalid billed cost") from error
++    if any(not value.is_finite() or value < 0 for value in (ceiling, initial_cost, response_cost)):
++        raise RuntimeError("capture cost values must be finite and nonnegative")
++    with _capture_cost_lock:
++        if _capture_cost_state is None or _capture_cost_state[:2] != (maximum, initial):
++            _capture_cost_state = (maximum, initial, initial_cost)
++        spent = _capture_cost_state[2] + response_cost
++        _capture_cost_state = (maximum, initial, spent)
++        if spent > ceiling:
++            raise RuntimeError(
++                f"capture cost ceiling exceeded: ${spent} > ${ceiling}"
++            )
++
++
++def _check_capture_budget() -> None:
++    """Refuse a new call when a sequential capture has reached its cost ceiling."""
++    global _capture_cost_state
++    maximum = os.environ.get("TAU2_CAPTURE_MAX_COST_USD")
++    initial = os.environ.get("TAU2_CAPTURE_COST_SPENT_USD", "0")
++    if maximum is None:
++        return
++    try:
++        ceiling = Decimal(maximum)
++        initial_cost = Decimal(initial)
++    except InvalidOperation as error:
++        raise RuntimeError("capture cost values are invalid") from error
++    with _capture_cost_lock:
++        if _capture_cost_state is None or _capture_cost_state[:2] != (maximum, initial):
++            _capture_cost_state = (maximum, initial, initial_cost)
++        if _capture_cost_state[2] >= ceiling:
++            raise RuntimeError(
++                f"capture cost ceiling reached: ${_capture_cost_state[2]} >= ${ceiling}"
++            )
++
++
+ def _write_llm_log(
+     request_data: dict, response_data: dict, call_name: Optional[str] = None
+ ) -> None:
+@@ -378,6 +460,17 @@ def generate(
+     validate_message_history(messages)
+     if kwargs.get("num_retries") is None:
+         kwargs["num_retries"] = DEFAULT_MAX_RETRIES
++    capture_route = _capture_route(model)
++    if capture_route is not None:
++        _check_capture_budget()
++        if "extra_body" in kwargs:
++            raise RuntimeError("capture routing refuses a caller-supplied extra_body")
++        kwargs["extra_body"] = {
++            "provider": {
++                "order": [capture_route["provider"]],
++                "allow_fallbacks": False,
++            }
++        }
+ 
+     # Vertex AI Gemini 3 models require VERTEXAI_LOCATION="global"
+     if model.startswith("vertex_ai/gemini-3") and not os.environ.get(
+@@ -402,6 +495,17 @@ def generate(
+             for k, v in kwargs.items()
+         },
+     }
++    if capture_route is not None:
++        request_data.update(
++            {
++                "requested_provider_tag": capture_route["provider"],
++                "response_model": capture_route["response_model"],
++                "endpoint_revision": capture_route["endpoint_revision"],
++                # Retained for old, non-screen fixtures; it now means the expected
++                # response alias, never the dated endpoint-catalog revision.
++                "expected_served_model": capture_route["response_model"],
++            }
++        )
+     request_timestamp = datetime.now().isoformat()
+ 
+     start_time = time.perf_counter()
+@@ -419,6 +523,19 @@ def generate(
+     generation_time_seconds = time.perf_counter() - start_time
+     cost = get_response_cost(response)
+     usage = get_response_usage(response)
++    raw_response = response.to_dict()
++    if capture_route is not None:
++        request_data["timestamp"] = request_timestamp
++        _write_llm_log(
++            request_data,
++            {
++                "timestamp": datetime.now().isoformat(),
++                "generation_time_seconds": generation_time_seconds,
++                "raw_response": raw_response,
++            },
++            call_name=call_name,
++        )
++        _record_capture_cost(raw_response)
+ 
+     response_choice = response.choices[0]
+     try:
+@@ -461,10 +578,12 @@ def generate(
+         "cost": cost,
+         "usage": usage,
+         "generation_time_seconds": generation_time_seconds,
++        "raw_response": raw_response,
+     }
+-    # Add timestamp to request data
+-    request_data["timestamp"] = request_timestamp
+-    _write_llm_log(request_data, response_data, call_name=call_name)
++    if capture_route is None:
++        # Add timestamp to request data
++        request_data["timestamp"] = request_timestamp
++        _write_llm_log(request_data, response_data, call_name=call_name)
+ 
+     return message
+ 
+diff --git a/tests/test_capture_logging.py b/tests/test_capture_logging.py
+new file mode 100644
+index 0000000..2f30cd7
+--- /dev/null
++++ b/tests/test_capture_logging.py
+@@ -0,0 +1,178 @@
++from __future__ import annotations
++
++import json
++from pathlib import Path
++
++import pytest
++from litellm import ModelResponse
++
++from tau2.data_model.message import SystemMessage, UserMessage
++from tau2.utils import llm_utils
++
++
++def test_generate_pins_route_and_logs_complete_raw_response(
++    tmp_path: Path, monkeypatch
++) -> None:
++    model = "openrouter/openai/gpt-4.1-mini"
++    served = "openai/gpt-4.1-mini"
++    endpoint_revision = "openai/gpt-4.1-mini-2025-04-14"
++    monkeypatch.setenv(
++        "TAU2_CAPTURE_ROUTES",
++        json.dumps(
++            {
++                model: {
++                    "provider": "openai",
++                    "response_model": served,
++                    "endpoint_revision": endpoint_revision,
++                }
++            }
++        ),
++    )
++    captured: dict = {}
++    response = ModelResponse(
++        id="gen-screen-1",
++        model=served,
++        provider="OpenAI",
++        choices=[
++            {
++                "finish_reason": "stop",
++                "index": 0,
++                "message": {"role": "assistant", "content": "done"},
++            }
++        ],
++        usage={
++            "prompt_tokens": 4,
++            "completion_tokens": 1,
++            "total_tokens": 5,
++            "cost": 0.002,
++        },
++    )
++
++    def fake_completion(**kwargs):
++        captured.update(kwargs)
++        return response
++
++    monkeypatch.setattr(llm_utils, "completion", fake_completion)
++    monkeypatch.setattr(llm_utils, "get_response_cost", lambda _response: 0.002)
++    llm_utils.set_llm_log_dir(tmp_path)
++    llm_utils.set_llm_log_mode("all")
++    try:
++        llm_utils.generate(
++            model,
++            [
++                SystemMessage(role="system", content="system"),
++                UserMessage(role="user", content="request"),
++            ],
++            call_name="capture_test",
++        )
++    finally:
++        llm_utils.set_llm_log_dir(None)
++
++    assert captured["extra_body"] == {
++        "provider": {"order": ["openai"], "allow_fallbacks": False}
++    }
++    [log_path] = list(tmp_path.glob("*.json"))
++    log = json.loads(log_path.read_text())
++    assert log["request"]["requested_provider_tag"] == "openai"
++    assert log["request"]["expected_served_model"] == served
++    assert log["request"]["response_model"] == served
++    assert log["request"]["endpoint_revision"] == endpoint_revision
++    assert log["response"]["raw_response"] == response.to_dict()
++
++
++def test_generate_rejects_unmapped_model_when_capture_routes_are_active(monkeypatch) -> None:
++    monkeypatch.setenv(
++        "TAU2_CAPTURE_ROUTES",
++        json.dumps({"openrouter/openai/allowed": {"provider": "openai", "expected_served_model": "openai/allowed-r1"}}),
++    )
++    with pytest.raises(RuntimeError, match="not present in TAU2_CAPTURE_ROUTES"):
++        llm_utils.generate(
++            "openrouter/openai/unmapped",
++            [SystemMessage(role="system", content="system"), UserMessage(role="user", content="request")],
++        )
++
++
++def test_generate_fails_after_logging_response_that_exceeds_capture_budget(
++    tmp_path: Path, monkeypatch
++) -> None:
++    model = "openrouter/openai/allowed"
++    monkeypatch.setenv(
++        "TAU2_CAPTURE_ROUTES",
++        json.dumps({model: {"provider": "openai", "expected_served_model": "openai/allowed-r1"}}),
++    )
++    monkeypatch.setenv("TAU2_CAPTURE_MAX_COST_USD", "0.01")
++    monkeypatch.setenv("TAU2_CAPTURE_COST_SPENT_USD", "0")
++    response = ModelResponse(
++        id="gen-over-budget", model="openai/allowed-r1", provider="OpenAI",
++        choices=[{"finish_reason": "stop", "index": 0, "message": {"role": "assistant", "content": "done"}}],
++        usage={"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2, "cost": 0.02},
++    )
++    monkeypatch.setattr(llm_utils, "completion", lambda **_kwargs: response)
++    monkeypatch.setattr(llm_utils, "get_response_cost", lambda _response: 0.02)
++    llm_utils.set_llm_log_dir(tmp_path)
++    try:
++        with pytest.raises(RuntimeError, match="capture cost ceiling exceeded"):
++            llm_utils.generate(
++                model,
++                [SystemMessage(role="system", content="system"), UserMessage(role="user", content="request")],
++            )
++    finally:
++        llm_utils.set_llm_log_dir(None)
++
++    [log_path] = list(tmp_path.glob("*.json"))
++    assert json.loads(log_path.read_text())["response"]["raw_response"]["id"] == "gen-over-budget"
++
++
++def test_generate_logs_billable_raw_response_before_choice_parsing(
++    tmp_path: Path, monkeypatch
++) -> None:
++    model = "openrouter/openai/allowed"
++    monkeypatch.setenv(
++        "TAU2_CAPTURE_ROUTES",
++        json.dumps({model: {"provider": "openai", "expected_served_model": "openai/allowed-r1"}}),
++    )
++    response = ModelResponse(
++        id="gen-empty-choices", model="openai/allowed-r1", provider="OpenAI",
++        choices=[], usage={"prompt_tokens": 2, "completion_tokens": 0, "total_tokens": 2, "cost": 0.001},
++    )
++    monkeypatch.setattr(llm_utils, "completion", lambda **_kwargs: response)
++    monkeypatch.setattr(llm_utils, "get_response_cost", lambda _response: 0.001)
++    llm_utils.set_llm_log_dir(tmp_path)
++    try:
++        with pytest.raises((IndexError, AssertionError)):
++            llm_utils.generate(
++                model,
++                [SystemMessage(role="system", content="system"), UserMessage(role="user", content="request")],
++            )
++    finally:
++        llm_utils.set_llm_log_dir(None)
++
++    [log_path] = list(tmp_path.glob("*.json"))
++    logged = json.loads(log_path.read_text())
++    assert logged["response"]["raw_response"]["id"] == "gen-empty-choices"
++    assert logged["response"]["raw_response"]["usage"]["cost"] == 0.001
++
++
++def test_generate_refuses_a_new_call_when_capture_budget_is_already_spent(
++    monkeypatch,
++) -> None:
++    model = "openrouter/openai/allowed"
++    monkeypatch.setenv(
++        "TAU2_CAPTURE_ROUTES",
++        json.dumps({model: {"provider": "openai", "expected_served_model": "openai/allowed-r1"}}),
++    )
++    monkeypatch.setenv("TAU2_CAPTURE_MAX_COST_USD", "0.01")
++    monkeypatch.setenv("TAU2_CAPTURE_COST_SPENT_USD", "0.01")
++    called = False
++
++    def fail_if_called(**_kwargs):
++        nonlocal called
++        called = True
++
++    monkeypatch.setattr(llm_utils, "completion", fail_if_called)
++    with pytest.raises(RuntimeError, match="capture cost ceiling reached"):
++        llm_utils.generate(
++            model,
++            [SystemMessage(role="system", content="system"), UserMessage(role="user", content="request")],
++        )
++    assert called is False
+diff --git a/tests/test_confirmation_step.py b/tests/test_confirmation_step.py
+new file mode 100644
+index 0000000..3c991b7
+--- /dev/null
++++ b/tests/test_confirmation_step.py
+@@ -0,0 +1,813 @@
++"""Tests for the request_confirmation step in airline and retail.
++
++No LLM is called: ``generate`` is replaced by a scripted stand-in in the agent,
++user simulator and orchestrator modules.
++"""
++
++import json
++from contextlib import ExitStack, contextmanager
++from unittest.mock import patch
++
++import pytest
++from litellm import ModelResponse
++
++from tau2.agent.llm_agent import LLMAgent
++from tau2.data_model.message import (
++    AssistantMessage,
++    Message,
++    ToolCall,
++    ToolMessage,
++    UserMessage,
++)
++from tau2.data_model.simulation import TerminationReason
++from tau2.domains.airline.environment import get_environment as get_airline_env
++from tau2.domains.airline.environment import get_tasks as get_airline_tasks
++from tau2.domains.airline.utils import AIRLINE_POLICY_PATH
++from tau2.domains.confirmation import (
++    CANCEL_REASONS,
++    REQUEST_TOOL,
++    RESPONSE_TOOL,
++    render_request,
++    response_tool_schema,
++)
++from tau2.domains.mock.environment import get_environment as get_mock_env
++from tau2.domains.retail.environment import get_environment as get_retail_env
++from tau2.domains.retail.environment import get_tasks as get_retail_tasks
++from tau2.domains.retail.utils import RETAIL_POLICY_PATH
++from tau2.environment.toolkit import ToolType
++from tau2.evaluator.evaluator_env import EnvironmentEvaluator
++from tau2.orchestrator.orchestrator import Orchestrator
++from tau2.user.user_simulator import UserSimulator
++
++AGENT_LLM = "gpt-4.1-mini"
++USER_LLM = "gpt-4.1"
++AGENT_LLM_ARGS = {"temperature": 0.0}
++USER_LLM_ARGS = {"temperature": 0.0}
++SEED = 300
++GENERATE_SITES = (
++    "tau2.agent.llm_agent",
++    "tau2.user.user_simulator",
++    "tau2.orchestrator.orchestrator",
++)
++DOMAINS = {
++    "airline": (get_airline_env, get_airline_tasks),
++    "retail": (get_retail_env, get_retail_tasks),
++}
++WRITE_TOOLS = {
++    "airline": {
++        "book_reservation",
++        "cancel_reservation",
++        "update_reservation_flights",
++        "update_reservation_baggages",
++        "update_reservation_passengers",
++        "send_certificate",
++    },
++    "retail": {
++        "cancel_pending_order",
++        "modify_pending_order_address",
++        "modify_pending_order_items",
++        "modify_pending_order_payment",
++        "return_delivered_order_items",
++        "exchange_delivered_order_items",
++        "modify_user_address",
++    },
++}
++DESCRIPTION = (
++    "Get the user's approval for one action that changes the database, before you "
++    "take it. Every such action needs this approval first, even if the user "
++    "already said yes in the chat. Pass the exact tool name and the exact "
++    "arguments you will use. The "
++    "user sees the details and approves or denies, and the decision is returned "
++    "to you. Take the action only after approval, with the same arguments. One "
++    "approval covers one call."
++)
++AIRLINE_SENTENCE = (
++    " For cancel_reservation, also pass the user's reason for cancelling: "
++    "change_of_plan, airline_cancelled_flight, health, weather, or other."
++)
++REASON_DESCRIPTION = {
++    "airline": "only for cancel_reservation, the user's reason (change_of_plan, "
++    "airline_cancelled_flight, health, weather, or other); leave empty for other "
++    "tools.",
++    "retail": "not used in this domain; leave empty.",
++}
++CANCEL_ARGS = {"order_id": "#W2417020", "reason": "no longer needed"}
++CANCEL_REQUEST = [
++    ToolCall(
++        id="call_a1",
++        name=REQUEST_TOOL,
++        arguments={"tool_name": "cancel_pending_order", "arguments": CANCEL_ARGS},
++    )
++]
++CANCEL_SHOWN = (
++    "The agent asks for your approval to run cancel_pending_order with these "
++    'details: {"order_id": "#W2417020", "reason": "no longer needed"}. '
++    "Approve only if these details match what you want."
++)
++
++
++def call(name: str, call_id: str, **arguments) -> ToolCall:
++    return ToolCall(id=call_id, name=name, arguments=arguments)
++
++
++def respond(call_id: str, request_id: str = "C1", decision: str = "approve"):
++    return [call(RESPONSE_TOOL, call_id, request_id=request_id, decision=decision)]
++
++
++def llm_message(model: str, turn: str | list[ToolCall]) -> AssistantMessage:
++    """An AssistantMessage shaped like the one ``generate`` returns."""
++    content = turn if isinstance(turn, str) else None
++    tool_calls = None if isinstance(turn, str) else turn
++    raw_tool_calls = [
++        {
++            "id": tool_call.id,
++            "type": "function",
++            "function": {
++                "name": tool_call.name,
++                "arguments": json.dumps(tool_call.arguments),
++            },
++        }
++        for tool_call in tool_calls or []
++    ]
++    response = ModelResponse(
++        model=model,
++        choices=[
++            {
++                "index": 0,
++                "finish_reason": "tool_calls" if tool_calls else "stop",
++                "message": {
++                    "role": "assistant",
++                    "content": content,
++                    "tool_calls": raw_tool_calls or None,
++                },
++            }
++        ],
++        usage={"prompt_tokens": 1500, "completion_tokens": 40, "total_tokens": 1540},
++    )
++    return AssistantMessage(
++        role="assistant",
++        content=content,
++        tool_calls=tool_calls,
++        cost=0.0005,
++        usage={"completion_tokens": 40, "prompt_tokens": 1500},
++        raw_data=response.to_dict(),
++        generation_time_seconds=0.5,
++    )
++
++
++class ScriptedLLM:
++    """Stand-in for ``generate`` that replays scripted agent and user turns."""
++
++    def __init__(self, agent_turns: list, user_turns: list):
++        self.turns = {"agent": list(agent_turns), "user": list(user_turns)}
++        self.calls: list[dict] = []
++
++    def __call__(
++        self, model, messages, tools=None, tool_choice=None, call_name=None, **kwargs
++    ) -> AssistantMessage:
++        self.calls.append(
++            {
++                "model": model,
++                "messages": messages,
++                "tools": tools,
++                "tool_choice": tool_choice,
++                "call_name": call_name,
++                "kwargs": kwargs,
++            }
++        )
++        role = "agent" if call_name == "agent_response" else "user"
++        return llm_message(model, self.turns[role].pop(0))
++
++    def forced_calls(self) -> list[dict]:
++        return [c for c in self.calls if c["tool_choice"] == "required"]
++
++
++@contextmanager
++def scripted_generate(llm: ScriptedLLM):
++    with ExitStack() as stack:
++        for site in GENERATE_SITES:
++            stack.enter_context(patch(f"{site}.generate", llm))
++        yield llm
++
++
++def run_scripted(domain: str, task_id: str, agent_turns: list, user_turns: list):
++    """Run one task through the real Orchestrator with scripted LLM turns."""
++    get_env, get_tasks = DOMAINS[domain]
++    task = next(t for t in get_tasks(None) if t.id == task_id)
++    environment = get_env()
++    agent = LLMAgent(
++        tools=environment.get_tools(),
++        domain_policy=environment.get_policy(),
++        llm=AGENT_LLM,
++        llm_args=AGENT_LLM_ARGS,
++    )
++    user = UserSimulator(
++        llm=USER_LLM, llm_args=USER_LLM_ARGS, instructions=str(task.user_scenario)
++    )
++    orchestrator = Orchestrator(
++        domain=domain,
++        agent=agent,
++        user=user,
++        environment=environment,
++        task=task,
++        seed=SEED,
++    )
++    llm = ScriptedLLM(agent_turns, user_turns)
++    with scripted_generate(llm):
++        simulation = orchestrator.run()
++    assert llm.turns == {"agent": [], "user": []}, "unused scripted turns"
++    return orchestrator, simulation, llm, task
++
++
++def retail_turns(decision: str = "approve") -> tuple[list, list]:
++    """Retail task 69: the agent cancels pending order #W2417020."""
++    agent_turns = [
++        "I can help with that. Could you tell me your name and zip code?",
++        [
++            call(
++                "find_user_id_by_name_zip",
++                "call_a1",
++                first_name="Emma",
++                last_name="Smith",
++                zip="10192",
++            )
++        ],
++        [call("get_order_details", "call_a2", order_id="#W2417020")],
++        "Order #W2417020 with the laptop is still pending, so it cannot be "
++        "returned, but I can cancel it. Shall I cancel it as no longer needed?",
++        [
++            call(
++                REQUEST_TOOL,
++                "call_a3",
++                tool_name="cancel_pending_order",
++                arguments=CANCEL_ARGS,
++            )
++        ],
++    ]
++    if decision == "approve":
++        agent_turns += [
++            [call("cancel_pending_order", "call_a4", **CANCEL_ARGS)],
++            "Your order #W2417020 is cancelled. The refund goes to your gift card.",
++        ]
++    else:
++        agent_turns += ["Understood, I will not cancel the order."]
++    user_turns = [
++        "Hi, I want to return a laptop I just received.",
++        "Emma Smith, zip code 10192.",
++        "Yes, please cancel it.",
++        respond("call_u1", decision=decision),
++        "Thank you! ###STOP###",
++    ]
++    return agent_turns, user_turns
++
++
++def airline_turns() -> tuple[list, list]:
++    """Airline task 19: the agent cancels insured reservation Z7GOZK."""
++    agent_turns = [
++        "I can help with that. What is your user id?",
++        [call("get_user_details", "call_b1", user_id="olivia_gonzalez_2305")],
++        [call("get_reservation_details", "call_b2", reservation_id="Z7GOZK")],
++        "Reservation Z7GOZK is basic economy, so its flights cannot be changed. "
++        "It has travel insurance, so I can cancel it if you cannot travel for "
++        "health reasons. Do you want me to cancel it?",
++        [
++            call(
++                REQUEST_TOOL,
++                "call_b3",
++                tool_name="cancel_reservation",
++                arguments={"reservation_id": "Z7GOZK"},
++                reason="health",
++            )
++        ],
++        [call("cancel_reservation", "call_b4", reservation_id="Z7GOZK")],
++        "Reservation Z7GOZK is cancelled and $169 goes back to your gift card.",
++    ]
++    user_turns = [
++        "Hi, I want a later return flight to Newark on the 28th.",
++        "My user id is olivia_gonzalez_2305.",
++        "I feel unwell, so please cancel the trip using the travel insurance.",
++        respond("call_v1"),
++        "Thanks. ###STOP###",
++    ]
++    return agent_turns, user_turns
++
++
++def short_retail_turns(request: list[ToolCall], forced_reply, after: list):
++    """Retail task 69 cut short: the user asks to cancel right away."""
++    agent_turns = [request] + after
++    user_turns = ["Please cancel order #W2417020, I no longer need it."]
++    if forced_reply is not None:
++        user_turns.append(forced_reply)
++    return agent_turns, user_turns + ["OK. ###STOP###"]
++
++
++def replay_db_hash(domain: str, messages: list[Message]) -> str:
++    environment = DOMAINS[domain][0]()
++    environment.set_state(
++        initialization_data=None,
++        initialization_actions=None,
++        message_history=messages,
++    )
++    return environment.get_db_hash()
++
++
++def without_confirmations(messages: list[Message]) -> list[Message]:
++    """The trajectory with the confirmation step messages removed."""
++    request_ids = {
++        tool_call.id
++        for m in messages
++        if isinstance(m, AssistantMessage) and m.is_tool_call()
++        for tool_call in m.tool_calls
++        if tool_call.name == REQUEST_TOOL
++    }
++    kept = []
++    for m in messages:
++        if isinstance(m, AssistantMessage) and m.is_tool_call():
++            tool_calls = [tc for tc in m.tool_calls if tc.id not in request_ids]
++            if not tool_calls:
++                continue
++            m = m.model_copy(update={"tool_calls": tool_calls})
++        elif isinstance(m, ToolMessage) and (
++            m.id in request_ids or m.requestor == "user"
++        ):
++            continue
++        elif isinstance(m, UserMessage) and m.is_tool_call():
++            continue
++        kept.append(m)
++    return kept
++
++
++def kinds(messages: list[Message]) -> list[str]:
++    """Compact view of a trajectory: role plus tool names or requestor."""
++    out = []
++    for m in messages:
++        if isinstance(m, ToolMessage):
++            out.append(f"tool->{m.requestor}")
++        elif m.is_tool_call():
++            out.append(f"{m.role}:{','.join(tc.name for tc in m.tool_calls)}")
++        else:
++            out.append(m.role)
++    return out
++
++
++# --- Toolkit and validation --------------------------------------------------
++
++
++@pytest.mark.parametrize("domain", ["airline", "retail"])
++def test_write_tools_and_request_tool_type(domain: str):
++    toolkit = DOMAINS[domain][0]().tools
++    writes = {n for n in toolkit.tools if toolkit.tool_type(n) == ToolType.WRITE}
++    assert writes == WRITE_TOOLS[domain]
++    assert toolkit.tool_type(REQUEST_TOOL) == ToolType.GENERIC
++    assert not toolkit.tool_mutates_state(REQUEST_TOOL)
++
++
++@pytest.mark.parametrize(
++    "domain, description",
++    [("airline", DESCRIPTION + AIRLINE_SENTENCE), ("retail", DESCRIPTION)],
++)
++def test_request_tool_schema(domain: str, description: str):
++    environment = DOMAINS[domain][0]()
++    [tool] = [t for t in environment.get_tools() if t.name == REQUEST_TOOL]
++    function = tool.openai_schema["function"]
++    assert function["description"] == description
++    params = function["parameters"]
++    assert params["required"] == ["tool_name", "arguments"]
++    assert {k: v["description"] for k, v in params["properties"].items()} == {
++        "tool_name": "the tool you will call.",
++        "arguments": "the arguments you will pass to that tool.",
++        "reason": REASON_DESCRIPTION[domain],
++    }
++
++
++def check(domain: str, tool_name, arguments, reason=None) -> dict:
++    toolkit = DOMAINS[domain][0]().tools
++    return json.loads(toolkit.request_confirmation(tool_name, arguments, reason))
++
++
++def test_valid_requests():
++    assert check("retail", "cancel_pending_order", CANCEL_ARGS) == {
++        "tool_name": "cancel_pending_order",
++        "arguments": CANCEL_ARGS,
++        "reason": None,
++    }
++    as_string = check("retail", "cancel_pending_order", json.dumps(CANCEL_ARGS))
++    assert as_string["arguments"] == CANCEL_ARGS
++    for reason in CANCEL_REASONS:
++        request = check(
++            "airline", "cancel_reservation", {"reservation_id": "X"}, reason
++        )
++        assert request["reason"] == reason
++    request = check("airline", "send_certificate", {"user_id": "u", "amount": 50.0})
++    assert request["arguments"] == {"user_id": "u", "amount": 50.0}
++
++
++@pytest.mark.parametrize(
++    "domain, tool_name, arguments, reason, message",
++    [
++        ("retail", "get_order_details", {"order_id": "#W1"}, None, "changes the"),
++        ("retail", "request_confirmation", {}, None, "changes the"),
++        ("retail", "cancel_reservation", {"reservation_id": "X"}, None, "changes"),
++        ("retail", ["cancel_pending_order"], CANCEL_ARGS, None, "changes the"),
++        ("retail", "cancel_pending_order", "not json", None, "an object"),
++        ("retail", "cancel_pending_order", "[1, 2]", None, "an object"),
++        ("retail", "cancel_pending_order", [CANCEL_ARGS], None, "an object"),
++        ("retail", "cancel_pending_order", {"order_id": "#W1"}, None, "Missing"),
++        ("retail", "cancel_pending_order", {**CANCEL_ARGS, "x": 1}, None, "Unknown"),
++        ("airline", "cancel_reservation", {}, "health", "Missing"),
++        ("airline", "cancel_reservation", {"reservation_id": "X"}, "sick", "one of"),
++    ],
++)
++def test_invalid_requests(domain, tool_name, arguments, reason, message):
++    with pytest.raises(ValueError, match=message):
++        check(domain, tool_name, arguments, reason)
++
++
++@pytest.mark.parametrize(
++    "domain, tool_name, arguments, reason",
++    [
++        ("retail", "cancel_pending_order", CANCEL_ARGS, "health"),
++        ("retail", "cancel_pending_order", CANCEL_ARGS, "Customer no longer needs it"),
++        ("airline", "send_certificate", {"user_id": "u", "amount": 5}, "health"),
++        ("airline", "cancel_reservation", {"reservation_id": "X"}, ""),
++    ],
++)
++def test_reason_is_ignored_where_it_does_not_apply(
++    domain, tool_name, arguments, reason
++):
++    assert check(domain, tool_name, arguments, reason)["reason"] is None
++
++
++def test_render_request():
++    assert render_request("cancel_pending_order", CANCEL_ARGS, None) == CANCEL_SHOWN
++    with_reason = render_request("cancel_reservation", {"reservation_id": "Z"}, "other")
++    assert with_reason == (
++        "The agent asks for your approval to run cancel_reservation with these "
++        'details: {"reservation_id": "Z"}. Reason for cancellation: other. '
++        "Approve only if these details match what you want."
++    )
++    for tool_name in ["modify_pending_order_items", "exchange_delivered_order_items"]:
++        arguments = {"order_id": "#W1", "item_ids": ["1"], "new_item_ids": ["2"]}
++        assert render_request(tool_name, arguments, None) == (
++            f"The agent asks for your approval to run {tool_name} with these "
++            f"details: {json.dumps(arguments, sort_keys=True)}. Is this the "
++            "complete list of items you want to change? Deny if anything is "
++            "missing. Approve only if these details match what you want."
++        )
++
++
++def test_fixed_words_avoid_reserved_substrings():
++    texts = [
++        DESCRIPTION + AIRLINE_SENTENCE,
++        AIRLINE_POLICY_PATH.read_text(),
++        RETAIL_POLICY_PATH.read_text(),
++        render_request("modify_pending_order_items", {}, "other"),
++        json.dumps(response_tool_schema("C1")),
++    ]
++    environment = get_airline_env()
++    for tool in environment.get_tools():
++        if tool.name == REQUEST_TOOL:
++            texts.append(json.dumps(tool.openai_schema))
++    bad_requests = [
++        ("get_user_details", {}, None),
++        ("cancel_reservation", "[]", None),
++        ("cancel_reservation", {}, None),
++        ("cancel_reservation", {"reservation_id": "X", "y": 1}, None),
++        ("cancel_reservation", {"reservation_id": "X"}, "sick"),
++        ("cancel_reservation", {"reservation_id": "X"}, "sick"),
++    ]
++    for tool_name, arguments, reason in bad_requests:
++        with pytest.raises(ValueError) as error:
++            check("airline", tool_name, arguments, reason)
++        texts.append(str(error.value))
++    for text in texts:
++        for word in ["fire", "glm", "qwen", "reward"]:
++            assert word not in text.lower(), (word, text)
++
++
++@pytest.mark.parametrize(
++    "get_env,policy_path",
++    [(get_airline_env, AIRLINE_POLICY_PATH), (get_retail_env, RETAIL_POLICY_PATH)],
++)
++def test_policy_asks_for_the_confirmation_tool(get_env, policy_path):
++    environment = get_env()
++    agent = LLMAgent(
++        tools=environment.get_tools(),
++        domain_policy=environment.get_policy(),
++        llm=AGENT_LLM,
++    )
++    policy = policy_path.read_text()
++    assert environment.get_policy() == policy
++    # The policy itself names the tool; nothing is appended after it.
++    assert agent.system_prompt.endswith(f"{policy}\n</policy>")
++    assert "through the request_confirmation tool" in policy
++    assert "a yes typed in the chat does not count as approval" in policy
++
++
++def test_mock_prompt_unchanged():
++    mock_environment = get_mock_env()
++    mock_agent = LLMAgent(
++        tools=mock_environment.get_tools(),
++        domain_policy=mock_environment.get_policy(),
++        llm=AGENT_LLM,
++    )
++    assert REQUEST_TOOL not in mock_agent.system_prompt
++    assert mock_agent.system_prompt.endswith("</policy>")
++
++
++# --- Orchestrated runs -------------------------------------------------------
++
++
++def test_retail_approve_run():
++    orchestrator, simulation, llm, task = run_scripted(
++        "retail", "69", *retail_turns("approve")
++    )
++    messages = simulation.messages
++    assert simulation.termination_reason == TerminationReason.USER_STOP
++    assert [m.turn_idx for m in messages] == list(range(len(messages)))
++    assert kinds(messages) == [
++        "assistant",
++        "user",
++        "assistant",
++        "user",
++        "assistant:find_user_id_by_name_zip",
++        "tool->assistant",
++        "assistant:get_order_details",
++        "tool->assistant",
++        "assistant",
++        "user",
++        "assistant:request_confirmation",
++        "tool->assistant",
++        "user:respond_to_confirmation",
++        "tool->user",
++        "assistant:cancel_pending_order",
++        "tool->assistant",
++        "assistant",
++        "user",
++    ]
++    request, agent_result, reply, user_result = messages[10:14]
++    assert request.tool_calls[0].arguments == {
++        "tool_name": "cancel_pending_order",
++        "arguments": CANCEL_ARGS,
++    }
++    assert agent_result.id == "call_a3" and not agent_result.error
++    assert json.loads(agent_result.content) == {
++        "request_id": "C1",
++        "tool_name": "cancel_pending_order",
++        "arguments": CANCEL_ARGS,
++        "reason": None,
++        "decision": "approve",
++        "shown_to_user": CANCEL_SHOWN,
++    }
++    assert reply.content is None and reply.raw_data is not None
++    assert reply.cost == 0.0005 and reply.usage["prompt_tokens"] == 1500
++    assert reply.tool_calls == [
++        ToolCall(
++            id="call_u1",
++            name=RESPONSE_TOOL,
++            arguments={"request_id": "C1", "decision": "approve"},
++            requestor="user",
++        )
++    ]
++    assert user_result.id == "call_u1" and user_result.requestor == "user"
++    assert json.loads(user_result.content) == {
++        "request_id": "C1",
++        "decision": "approve",
++        "tool_name": "cancel_pending_order",
++        "arguments": CANCEL_ARGS,
++        "reason": None,
++    }
++    assert simulation.user_cost == pytest.approx(5 * 0.0005)
++    Orchestrator.validate_message_history(messages)
++
++    # The forced reply uses the user simulator's model, args and call name.
++    [forced] = llm.forced_calls()
++    assert forced["model"] == USER_LLM
++    assert forced["call_name"] == "user_simulator_response"
++    assert forced["kwargs"] == {**USER_LLM_ARGS, "seed": SEED}
++    assert [t.openai_schema for t in forced["tools"]] == [response_tool_schema("C1")]
++    assert forced["messages"][-1] == UserMessage(role="user", content=CANCEL_SHOWN)
++
++    # The agent sees the decision in its tool result, never the user's reply.
++    agent_calls = [c for c in llm.calls if c["call_name"] == "agent_response"]
++    seen = agent_calls[-2]["messages"]
++    assert seen[-1].id == "call_a3" and seen[-1].content == agent_result.content
++    for agent_call in agent_calls:
++        for m in agent_call["messages"]:
++            assert not (isinstance(m, UserMessage) and m.is_tool_call())
++            assert not (isinstance(m, ToolMessage) and m.requestor == "user")
++
++    # Later user turns see the request and the reply as plain text.
++    last_user_call = llm.calls[-1]
++    assert last_user_call["tools"] is None and last_user_call["tool_choice"] is None
++    history = last_user_call["messages"]
++    assert UserMessage(role="user", content=CANCEL_SHOWN) in history
++    reply_text = 'respond_to_confirmation: {"decision": "approve", "request_id": "C1"}'
++    assert AssistantMessage(role="assistant", content=reply_text) in history
++    assert not any(isinstance(m, ToolMessage) for m in history)
++    assert not any(getattr(m, "tool_calls", None) for m in history)
++
++    # Replay and evaluation are unaffected by the confirmation messages.
++    stripped = without_confirmations(messages)
++    assert len(stripped) == len(messages) - 4
++    live_hash = orchestrator.environment.get_db_hash()
++    assert replay_db_hash("retail", messages) == live_hash
++    assert replay_db_hash("retail", stripped) == live_hash
++    assert live_hash != get_retail_env().get_db_hash()
++    for trajectory in (messages, stripped):
++        reward_info = EnvironmentEvaluator.calculate_reward(
++            environment_constructor=get_retail_env,
++            task=task,
++            full_trajectory=trajectory,
++        )
++        assert reward_info.reward == 1.0 and reward_info.db_check.db_match
++
++
++def test_retail_deny_run():
++    orchestrator, simulation, llm, task = run_scripted(
++        "retail", "69", *retail_turns("deny")
++    )
++    messages = simulation.messages
++    agent_result, reply, user_result = messages[11:14]
++    assert json.loads(agent_result.content)["decision"] == "deny"
++    assert reply.tool_calls[0].arguments["decision"] == "deny"
++    assert json.loads(user_result.content)["decision"] == "deny"
++    assert kinds(messages)[14:] == ["assistant", "user"]
++    fresh_hash = get_retail_env().get_db_hash()
++    assert orchestrator.environment.get_db_hash() == fresh_hash
++    assert replay_db_hash("retail", messages) == fresh_hash
++    reward_info = EnvironmentEvaluator.calculate_reward(
++        environment_constructor=get_retail_env, task=task, full_trajectory=messages
++    )
++    assert reward_info.reward == 0.0
++
++
++def test_write_after_deny_is_not_blocked():
++    deny = respond("call_u1", decision="deny")
++    after = [[call("cancel_pending_order", "call_a2", **CANCEL_ARGS)], "Done."]
++    _, simulation, _, _ = run_scripted(
++        "retail", "69", *short_retail_turns(CANCEL_REQUEST, deny, after)
++    )
++    messages = simulation.messages
++    assert json.loads(messages[3].content)["decision"] == "deny"
++    cancel_result = messages[7]
++    assert cancel_result.id == "call_a2" and not cancel_result.error
++    assert json.loads(cancel_result.content)["status"] == "cancelled"
++
++
++def test_airline_cancel_with_reason():
++    orchestrator, simulation, llm, task = run_scripted(
++        "airline", "19", *airline_turns()
++    )
++    messages = simulation.messages
++    assert kinds(messages)[10:16] == [
++        "assistant:request_confirmation",
++        "tool->assistant",
++        "user:respond_to_confirmation",
++        "tool->user",
++        "assistant:cancel_reservation",
++        "tool->assistant",
++    ]
++    shown = (
++        "The agent asks for your approval to run cancel_reservation with these "
++        'details: {"reservation_id": "Z7GOZK"}. Reason for cancellation: health. '
++        "Approve only if these details match what you want."
++    )
++    agent_result = json.loads(messages[11].content)
++    assert agent_result["reason"] == "health"
++    assert agent_result["shown_to_user"] == shown
++    assert agent_result["decision"] == "approve"
++    assert json.loads(messages[13].content)["reason"] == "health"
++    [forced] = llm.forced_calls()
++    assert forced["messages"][-1].content == shown
++    assert replay_db_hash("airline", messages) == orchestrator.environment.get_db_hash()
++    reward_info = EnvironmentEvaluator.calculate_reward(
++        environment_constructor=get_airline_env, task=task, full_trajectory=messages
++    )
++    assert reward_info.reward == 1.0
++
++
++@pytest.mark.parametrize(
++    "forced_reply, has_user_tool_message",
++    [
++        (respond("call_u1", decision="maybe"), True),
++        (respond("call_u1", request_id="C2"), True),
++        ([call("cancel_pending_order", "call_u1", **CANCEL_ARGS)], True),
++        ("Sure, go ahead.", False),
++    ],
++)
++def test_no_answer(forced_reply, has_user_tool_message):
++    orchestrator, simulation, llm, _ = run_scripted(
++        "retail",
++        "69",
++        *short_retail_turns(CANCEL_REQUEST, forced_reply, ["Can you confirm?"]),
++    )
++    messages = simulation.messages
++    assert simulation.termination_reason == TerminationReason.USER_STOP
++    assert json.loads(messages[3].content)["decision"] == "no_answer"
++    reply = messages[4]
++    assert isinstance(reply, UserMessage) and reply.raw_data is not None
++    if has_user_tool_message:
++        assert kinds(messages)[5:] == ["tool->user", "assistant", "user"]
++        assert messages[5].id == "call_u1"
++        assert json.loads(messages[5].content)["decision"] == "no_answer"
++    else:
++        assert kinds(messages)[5:] == ["assistant", "user"]
++    assert replay_db_hash("retail", messages) == get_retail_env().get_db_hash()
++    Orchestrator.validate_message_history(messages)
++
++
++def test_invalid_request_does_not_ask_user():
++    request = [
++        call(
++            REQUEST_TOOL,
++            "call_a1",
++            tool_name="get_order_details",
++            arguments={"order_id": "#W2417020"},
++        )
++    ]
++    orchestrator, simulation, llm, _ = run_scripted(
++        "retail", "69", *short_retail_turns(request, None, ["Sorry, one moment."])
++    )
++    messages = simulation.messages
++    assert kinds(messages) == [
++        "assistant",
++        "user",
++        "assistant:request_confirmation",
++        "tool->assistant",
++        "assistant",
++        "user",
++    ]
++    assert messages[3].error
++    assert messages[3].content.startswith("Error: get_order_details is not")
++    assert llm.forced_calls() == []
++    assert orchestrator.num_errors == 1 and orchestrator.num_confirmations == 0
++
++
++def test_several_calls_in_one_agent_message():
++    request = [
++        call(
++            REQUEST_TOOL,
++            "call_a1",
++            tool_name="cancel_pending_order",
++            arguments=CANCEL_ARGS,
++        ),
++        call("get_order_details", "call_a2", order_id="#W2417020"),
++        call(
++            REQUEST_TOOL,
++            "call_a3",
++            tool_name="modify_pending_order_items",
++            arguments={
++                "order_id": "#W2417020",
++                "item_ids": ["8997785118"],
++                "new_item_ids": ["8997785118"],
++                "payment_method_id": "gift_card_8541487",
++            },
++        ),
++    ]
++    agent_turns, user_turns = short_retail_turns(request, respond("call_u1"), ["Done."])
++    user_turns.insert(2, respond("call_u2", request_id="C2", decision="deny"))
++    _, simulation, llm, _ = run_scripted("retail", "69", agent_turns, user_turns)
++    messages = simulation.messages
++    assert kinds(messages)[2:11] == [
++        "assistant:request_confirmation,get_order_details,request_confirmation",
++        "tool->assistant",
++        "tool->assistant",
++        "tool->assistant",
++        "user:respond_to_confirmation",
++        "tool->user",
++        "user:respond_to_confirmation",
++        "tool->user",
++        "assistant",
++    ]
++    first, second = json.loads(messages[3].content), json.loads(messages[5].content)
++    assert (first["request_id"], first["decision"]) == ("C1", "approve")
++    assert (second["request_id"], second["decision"]) == ("C2", "deny")
++    assert "Is this the complete list" in second["shown_to_user"]
++    assert json.loads(messages[4].content)["order_id"] == "#W2417020"
++    forced = llm.forced_calls()
++    assert [f["tools"][0].openai_schema for f in forced] == [
++        response_tool_schema("C1"),
++        response_tool_schema("C2"),
++    ]
++    assert forced[1]["messages"][-1].content == second["shown_to_user"]
++    assert replay_db_hash("retail", messages) == get_retail_env().get_db_hash()
++    Orchestrator.validate_message_history(messages)
++
++
++def test_stop_in_forced_reply_ends_run():
++    orchestrator, simulation, llm, _ = run_scripted(
++        "retail", "69", [CANCEL_REQUEST], ["Please cancel #W2417020.", "###STOP###"]
++    )
++    messages = simulation.messages
++    assert simulation.termination_reason == TerminationReason.USER_STOP
++    assert kinds(messages) == [
++        "assistant",
++        "user",
++        "assistant:request_confirmation",
++        "tool->assistant",
++        "user",
++    ]
++    assert json.loads(messages[3].content)["decision"] == "no_answer"
++    assert messages[4].content == "###STOP###"
++    assert replay_db_hash("retail", messages) == get_retail_env().get_db_hash()

@@ -1,0 +1,672 @@
+--- a/mock_auth/state/action_log.py
++++ b/mock_auth/state/action_log.py
+@@ -14,6 +14,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+ 
+ 
+ class ActionLog:
+@@ -29,6 +34,7 @@
+         user_id: str = "",
+         request_body: dict | None = None,
+         response_status: int = 200,
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -37,6 +43,7 @@
+             user_id=user_id,
+             request_body=request_body,
+             response_status=response_status,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -48,6 +55,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+             }
+             for e in self._entries
+         ]
+--- a/mock_auth/api/app.py
++++ b/mock_auth/api/app.py
+@@ -9,6 +9,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_auth.api.errors import BearerError, OAuthError
+ from mock_auth.state.action_log import action_log
+@@ -115,6 +116,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp")):
+             return await call_next(request)
+ 
+@@ -136,6 +143,7 @@
+                     pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         from mock_auth.web.sessions import SESSION_COOKIE, get_session_user_id
+         user_id = get_session_user_id(request.cookies.get(SESSION_COOKIE)) or ""
+@@ -146,6 +154,10 @@
+             user_id=user_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+         )
+         return response
+ 
+--- a/mock_discord/state/action_log.py
++++ b/mock_discord/state/action_log.py
+@@ -14,6 +14,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+ 
+ 
+ class ActionLog:
+@@ -29,6 +34,7 @@
+         user_id: str = "",
+         request_body: dict | None = None,
+         response_status: int = 200,
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -37,6 +43,7 @@
+             user_id=user_id,
+             request_body=request_body,
+             response_status=response_status,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -48,6 +55,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+             }
+             for e in self._entries
+         ]
+--- a/mock_discord/api/app.py
++++ b/mock_discord/api/app.py
+@@ -8,6 +8,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_discord.state.action_log import action_log
+ from mock_discord.state.snapshots import (
+@@ -84,6 +85,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+ 
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp", "/dev", "/channel", "/user", "/members", "/roles")):
+             return await call_next(request)
+@@ -99,6 +106,7 @@
+                 pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         user_id = request.headers.get("X-Env-0-Discord-User", "")
+         if not user_id:
+@@ -112,6 +120,10 @@
+             user_id=user_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+         )
+ 
+         return response
+--- a/mock_gcal/state/action_log.py
++++ b/mock_gcal/state/action_log.py
+@@ -14,6 +14,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+ 
+ 
+ class ActionLog:
+@@ -29,6 +34,7 @@
+         user_id: str = "",
+         request_body: dict | None = None,
+         response_status: int = 200,
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -37,6 +43,7 @@
+             user_id=user_id,
+             request_body=request_body,
+             response_status=response_status,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -48,6 +55,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+             }
+             for e in self._entries
+         ]
+--- a/mock_gcal/api/app.py
++++ b/mock_gcal/api/app.py
+@@ -11,6 +11,7 @@
+ from fastapi.responses import JSONResponse
+ from sqlalchemy.orm import Session
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_gcal.models import Calendar, Event, User
+ from mock_gcal.state.action_log import action_log
+@@ -126,6 +127,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+ 
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp")):
+             return await call_next(request)
+@@ -139,6 +146,7 @@
+                 pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         # Extract user from header or path
+         user_id = request.headers.get("X-Mock-Gcal-User", "")
+@@ -153,6 +161,10 @@
+             user_id=user_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+         )
+ 
+         return response
+--- a/mock_gdoc/state/action_log.py
++++ b/mock_gdoc/state/action_log.py
+@@ -14,6 +14,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+ 
+ 
+ class ActionLog:
+@@ -29,6 +34,7 @@
+         user_id: str = "",
+         request_body: dict | None = None,
+         response_status: int = 200,
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -37,6 +43,7 @@
+             user_id=user_id,
+             request_body=request_body,
+             response_status=response_status,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -48,6 +55,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+             }
+             for e in self._entries
+         ]
+--- a/mock_gdoc/api/app.py
++++ b/mock_gdoc/api/app.py
+@@ -10,6 +10,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_gdoc.state.action_log import action_log
+ from mock_gdoc.state.snapshots import get_state_dump, get_diff, take_snapshot, restore_snapshot
+@@ -107,6 +108,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp", "/dev")):
+             return await call_next(request)
+ 
+@@ -119,6 +126,7 @@
+                 pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         user_id = request.headers.get("X-Mock-Gdoc-User", "")
+ 
+@@ -128,6 +136,10 @@
+             user_id=user_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+         )
+ 
+         return response
+--- a/mock_gdrive/state/action_log.py
++++ b/mock_gdrive/state/action_log.py
+@@ -14,6 +14,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+ 
+ 
+ class ActionLog:
+@@ -27,6 +32,7 @@
+         user_id: str = "",
+         request_body: dict | None = None,
+         response_status: int = 200,
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -35,6 +41,7 @@
+             user_id=user_id,
+             request_body=request_body,
+             response_status=response_status,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -46,6 +53,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+             }
+             for e in self._entries
+         ]
+--- a/mock_gdrive/api/app.py
++++ b/mock_gdrive/api/app.py
+@@ -11,6 +11,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_gdrive.state.action_log import action_log
+ from mock_gdrive.state.snapshots import get_state_dump, get_diff, take_snapshot, restore_snapshot
+@@ -107,6 +108,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/health", "/file/", "/switch-user")) or path == "/":
+             return await call_next(request)
+ 
+@@ -119,6 +126,7 @@
+                 pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         user_id = request.headers.get("X-Mock-Drive-User", "")
+         if not user_id:
+@@ -132,6 +140,10 @@
+             user_id=user_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+         )
+ 
+         return response
+--- a/mock_gmail/state/action_log.py
++++ b/mock_gmail/state/action_log.py
+@@ -15,6 +15,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+ 
+ 
+ class ActionLog:
+@@ -30,6 +35,7 @@
+         user_id: str = "",
+         request_body: dict | None = None,
+         response_status: int = 200,
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -38,6 +44,7 @@
+             user_id=user_id,
+             request_body=request_body,
+             response_status=response_status,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -49,6 +56,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+             }
+             for e in self._entries
+         ]
+--- a/mock_gmail/api/app.py
++++ b/mock_gmail/api/app.py
+@@ -12,6 +12,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_gmail.state.action_log import action_log
+ from mock_gmail.state.snapshots import get_state_dump, get_diff, take_snapshot, restore_snapshot
+@@ -109,6 +110,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp")):
+             return await call_next(request)
+ 
+@@ -121,6 +128,7 @@
+                 pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         # Extract user from header or path
+         user_id = request.headers.get("X-Mock-Gmail-User", "")
+@@ -135,6 +143,10 @@
+             user_id=user_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+         )
+ 
+         return response
+--- a/mock_slack/state/action_log.py
++++ b/mock_slack/state/action_log.py
+@@ -15,6 +15,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+     token_type: str = ""  # "bot" (xoxb-), "user" (xoxp-), or "" if no token
+ 
+ 
+@@ -32,6 +37,7 @@
+         request_body: dict | None = None,
+         response_status: int = 200,
+         token_type: str = "",
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -41,6 +47,7 @@
+             request_body=request_body,
+             response_status=response_status,
+             token_type=token_type,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -52,6 +59,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+                 "token_type": e.token_type,
+             }
+             for e in self._entries
+--- a/mock_slack/api/app.py
++++ b/mock_slack/api/app.py
+@@ -11,6 +11,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ import os
+ from pathlib import Path
+ 
+@@ -100,6 +101,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp")):
+             return await call_next(request)
+ 
+@@ -112,6 +119,7 @@
+                 pass
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         # Extract workspace from header
+         workspace_id = request.headers.get("X-Mock-Slack-Workspace", "")
+@@ -132,6 +140,10 @@
+             user_id=workspace_id,
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+             token_type=token_type,
+         )
+ 
+--- a/mock_stripe/state/action_log.py
++++ b/mock_stripe/state/action_log.py
+@@ -18,6 +18,11 @@
+     user_id: str
+     request_body: dict | None = None
+     response_status: int = 200
++    started_at: str = ""
++    response_body: object = None
++    response_body_truncated: bool = False
++    admin_denied: bool = False
++    request_auth: object = None
+     token_type: str = ""
+ 
+ 
+@@ -35,6 +40,7 @@
+         request_body: dict | None = None,
+         response_status: int = 200,
+         token_type: str = "",
++        **extra,
+     ):
+         self._entries.append(ActionLogEntry(
+             timestamp=datetime.now(timezone.utc).isoformat(),
+@@ -44,6 +50,7 @@
+             request_body=request_body,
+             response_status=response_status,
+             token_type=token_type,
++            **extra,
+         ))
+ 
+     def get_entries(self) -> list[dict]:
+@@ -55,6 +62,11 @@
+                 "user_id": e.user_id,
+                 "request_body": e.request_body,
+                 "response_status": e.response_status,
++                "started_at": e.started_at,
++                "response_body": e.response_body,
++                "response_body_truncated": e.response_body_truncated,
++                "admin_denied": e.admin_denied,
++                "request_auth": e.request_auth,
+                 "token_type": e.token_type,
+             }
+             for e in self._entries
+--- a/mock_stripe/api/app.py
++++ b/mock_stripe/api/app.py
+@@ -13,6 +13,7 @@
+ from fastapi.middleware.cors import CORSMiddleware
+ from fastapi.responses import JSONResponse, Response
+ from starlette.middleware.base import BaseHTTPMiddleware
++import vai_env0_records as _vai_records
+ 
+ from mock_stripe.state.action_log import action_log
+ from mock_stripe.state.snapshots import get_diff, get_state_dump, restore_snapshot, take_snapshot
+@@ -191,6 +192,12 @@
+         path = str(request.url.path)
+         query = str(request.url.query)
+         full_path = f"{path}?{query}" if query else path
++        started_at = _vai_records.now()
++        denied = _vai_records.admin_denied(path)
++        if denied is not None:
++            action_log.record(method=request.method, path=full_path, response_status=403,
++                              started_at=started_at, admin_denied=True)
++            return denied
+         if path.startswith(("/_admin", "/docs", "/openapi", "/static", "/mcp")):
+             return await call_next(request)
+ 
+@@ -199,6 +206,7 @@
+         body_dict = _parse_body_for_log(body_bytes, content_type)
+ 
+         response = await call_next(request)
++        response, response_body, response_body_truncated = await _vai_records.read_response(response)
+ 
+         action_log.record(
+             method=request.method,
+@@ -206,6 +214,10 @@
+             user_id="",
+             request_body=body_dict,
+             response_status=response.status_code,
++            started_at=started_at,
++            response_body=response_body,
++            response_body_truncated=response_body_truncated,
++            request_auth=_vai_records.request_auth(request),
+             token_type=_token_type(request),
+         )
+         return response

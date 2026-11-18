@@ -8,13 +8,13 @@ It reads `operating_cost/results/`, prints each number next to the value in the 
 
 | `results/` | Measurement | Produced by |
 |---|---|---|
-| `settlement-mainnet-01` | 14 challenges over 11 sessions on Base mainnet, escrow `0x9eD99dF9702f6fdb0E5a4acad084Adb8342b4c4e` | `run_settlement.py` |
+| `settlement-mainnet-02` | 16 challenges over 13 sessions on Base mainnet, with signed checkpoints and claims funded in filing order, escrow `0xF84F7c8327be5428131EBC5c41A18338e8245B4a` | `run_settlement.py` |
 | `checkpoint-mainnet-hermes-01`, `checkpoint-mainnet-openclaw-01` | fee and record wait per checkpoint policy on Base mainnet (Table 2) | `checkpoint_refresh.py` |
-| `recording-hermes-01`, `recording-openclaw-01` | recording overhead, 100 writes, 30 paired repetitions | `measure_recording_refresh.py` |
-| `verifier-prefix-comparison-01` | verifier time and memory (verifier-cost table, Table 2 verifier column) | `measure_verifier_handoff.py --mode compare-prefixes` |
+| `recording-hermes-03`, `recording-openclaw-03` | recording overhead with and without signed checkpoints, 100 writes, 30 paired repetitions | `measure_recording_refresh.py` |
+| `verifier-prefix-comparison-02` | verifier time and memory, each claim carrying a signed checkpoint over the whole trace (verifier-cost table, Table 2 verifier column) | `measure_verifier_handoff.py --mode compare-prefixes --signed-checkpoint full` |
 | `verifier-handoff-01` | signing and delivery of a 10,000-record trace | `measure_verifier_handoff.py` |
 
-All runs are from September 25, 2026, on one prototype revision. The 180 mainnet transactions are listed with their hashes and canonical receipts, so every fee can be checked on Base mainnet. Per-run files keep only the fields the analysis reads, without local file paths.
+The checkpoint-policy and handoff runs are from September 25, 2026. The settlement run is from November 6, the recording runs from November 7 and the verifier run from November 9, after signed checkpoints and filing-order funding were added. The 192 mainnet transactions are listed with their hashes and canonical receipts, so every fee can be checked on Base mainnet. Per-run files keep only the fields the analysis reads, without local file paths.
 
 ## Rerunning the measurements
 
@@ -29,7 +29,7 @@ The run scripts are the ones used for the paper; only their paths were adapted t
 
 Hermes runs with its own Python dependencies installed; OpenClaw needs `pnpm install`. OpenClaw uses the Node binary on `PATH` or `AA_NODE` (paper: 24.19.0). Each `--output` must be a new directory outside the repository.
 
-    python operating_cost/run_settlement.py run --network local --output OUT              # 14 challenges on a local Anvil chain
+    python operating_cost/run_settlement.py run --network local --output OUT              # 16 challenges on a local Anvil chain
     python operating_cost/checkpoint_refresh.py run --harness hermes --network local --output OUT
     python operating_cost/checkpoint_refresh.py run --harness openclaw --network local --output OUT
     python operating_cost/measure_recording_refresh.py --harness hermes --output OUT

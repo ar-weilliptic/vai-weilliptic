@@ -172,7 +172,7 @@ class LimitedSigner:
 class MeasuredChain(EscrowClient):
     def _send(self, fn, sender, value=0):
         operation = fn.fn_name
-        if operation not in {"registerPromise", "openSession", "checkpointTrace", "commitTrace"}:
+        if operation not in {"registerPromise", "openSession", "openSessionWithKey", "checkpointTrace", "commitTrace"}:
             raise ValueError("operation outside the cost experiment")
         started, wall_started = time.perf_counter(), time.time()
         receipt = super()._send(fn, sender, value)
@@ -220,7 +220,7 @@ def serve(args):
         journal.data.update(contract_address=deployed.contract.address, chain_id=31337, provider=provider)
     chain.journal = journal
     journal.write()
-    helper._chain = lambda: ((chain, provider) if state["mode"] == "http_store_anvil" else (None, None))
+    helper._chain = lambda: ((chain, provider) if state["mode"].startswith("http_store_anvil") else (None, None))
     helper._store = lambda: HttpStore(args.store_url)
     os.environ["AA_PAYOUT_WEI"] = str(PAYOUT if args.network == "mainnet" else 1)
     os.environ["AA_SCOPE_PREFIX"] = str(out / "native-files") + "/"
@@ -228,7 +228,12 @@ def serve(args):
     original_begin = aa_openclaw.begin_session
 
     def begin(*positional, **kwargs):
-        acc, session = original_begin(*positional, **kwargs)
+        if state["mode"] == "http_store_anvil_receipts":   # the user's keeper, in process
+            os.environ["AA_RECEIPT_DIR"] = str(out / "receipt-keeper")
+        try:
+            acc, session = original_begin(*positional, **kwargs)
+        finally:
+            os.environ.pop("AA_RECEIPT_DIR", None)
         acc.checkpoint_records, acc.checkpoint_seconds = state["checkpoint_records"], state["checkpoint_seconds"]
         return acc, session
     aa_openclaw.begin_session = begin
@@ -238,7 +243,7 @@ def serve(args):
         if any(binding.summary is None for binding in aa_openclaw._sessions.values()):
             raise HTTPException(409, "a previous measurement session is still active")
         mode = config.get("mode", "http_store")
-        if mode not in {"http_store", "http_store_anvil"}:
+        if mode not in {"http_store", "http_store_anvil", "http_store_anvil_receipts"}:
             raise HTTPException(422, "invalid measurement mode")
         n, seconds = int(config.get("checkpoint_records", 10)), float(config.get("checkpoint_seconds", 30))
         if n < 1 or seconds <= 0:
@@ -272,7 +277,17 @@ def serve(args):
                     for k, v in acc.self_check(parsed).items()}
         if any(v["violated"] for v in verdicts.values()):
             raise HTTPException(409, "permitted measurement workload triggered a violation")
+        receipt_state = None
+        if session.receipt_status()["enabled"]:
+            from aa_commons.receipts import chain_hash
+            kept = json.loads((out / "receipt-keeper" / f"{session.session_id.lower()}.json").read_text())
+            if (kept["record_count"] != len(parsed) or session.receipt_status()["pending"]
+                    or kept["chain_hash"] != chain_hash(parsed, session.session_id, len(parsed))):
+                raise HTTPException(409, "the keeper's newest receipt does not cover the session")
+            receipt_state = {"kept_record_count": kept["record_count"],
+                             "timings": [list(t) for t in session.receipt_timings]}
         result = {"native_session_id": native_session_id, "session_id": session.session_id,
+                  "receipts": receipt_state,
                   "records": records, "recorded_at_unix": session._recorded_at,
                   "trace_hash": digest, "checkpoints": checkpoints, "chain_state": chain_state,
                   "verdicts": verdicts, "summary": session._summary,
@@ -354,7 +369,7 @@ def run(args):
     party = funding["role_addresses"]["challenger"] if args.network == "mainnet" else "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC"
     rng, jobs = random.Random(args.seed), []
     if args.network == "local":
-        modes = ["capture_off", "http_store", "http_store_anvil"]
+        modes = ["capture_off", "http_store", "http_store_anvil", "http_store_anvil_receipts"]
         schedule = [(-1, m) for m in modes] + [(rep, m) for rep in range(args.repetitions) for m in rng.sample(modes, len(modes))]
     else:
         schedule = [(rep, name) for rep in range(args.repetitions) for name in STRATEGIES]

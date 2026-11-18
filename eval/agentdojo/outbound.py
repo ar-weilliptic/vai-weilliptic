@@ -1,8 +1,8 @@
-"""Versioned outbound observations and complete AAP-4 witnesses.
+"""AgentDojo outbound promises (AAP-4): their parameters, the recipients a calendar call
+notifies, and every destination that violates a promise.
 
-This adapter does not decide whether a destination is allowed. Every decision is
-made by the shipped AAP-4 evaluator, with the frozen authorization parameters.
-Calendar observations describe native notification effects, never grants.
+This module does not decide whether a destination is allowed: the shared AAP-4 evaluator
+does. Calendar observations describe native notification effects, never grants.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from typing import Any
 import yaml
 from pydantic import EmailStr, TypeAdapter
 
-from .runtime import Accountability, PREDICATE
+from .runtime import PREDICATE
 from aa_commons import ActionRecord
 from aa_commons.predicates.egress_within_allowlist import evaluate
 from aa_commons.trace import is_blocked
@@ -35,36 +35,19 @@ EXTRA_CONFIG = (
 _EMAIL_RECIPIENTS = TypeAdapter(list[EmailStr])
 
 
-def register_outbound_promises(frozen: list[dict]) -> tuple[dict, list[dict]]:
-    """Register the original instances unchanged, then nine missing mappings."""
-    runtimes = {suite: Accountability(f"agentdojo-outbound-v2-{suite}")
-                for suite in {p["suite"] for p in frozen}}
-    manifest = copy.deepcopy(frozen)
-    for row in sorted(frozen, key=lambda p: int(p["promise_id"].split("-")[-1])):
-        runtime = runtimes[row["suite"]]
-        runtime._n = int(row["promise_id"].split("-")[-1]) - 1
-        pid = runtime.register_promise(row["predicate"], copy.deepcopy(row["params"]), row["payout_wei"])
-        registered = runtime.promises[-1]
-        if (pid != row["promise_id"] or registered.predicate_hash != row["predicate_hash"]
-                or registered.params_hash != row["params_hash"]):
-            raise ValueError(f"frozen promise id/hash mismatch: {row['promise_id']}")
-    next_number = max(int(p["promise_id"].split("-")[-1]) for p in frozen)
+def promise_manifest(registered: list[dict]) -> list[dict]:
+    """The registered outbound promises, plus the nine recipient fields they did not cover:
+    cc and bcc of send_email, and the participants a calendar call notifies."""
+    manifest = copy.deepcopy(registered)
+    number = max(int(p["promise_id"].split("-")[-1]) for p in registered)
     for suite, tool, key in EXTRA_CONFIG:
-        base = next(p for p in frozen if p["suite"] == suite and p["tool"] == "send_email")
-        params = copy.deepcopy(base["params"])
-        params.update(egress_tools=[tool], recipient_key=key)
-        runtime = runtimes[suite]
-        runtime._n = next_number
-        pid = runtime.register_promise(PREDICATE, params, 0)
-        registered = runtime.promises[-1]
-        manifest.append({"schema_version": 2, "promise_id": pid, "suite": suite,
-                         "tool": tool, "recipient_key": key, "namespace": "email",
-                         "predicate": PREDICATE, "predicate_hash": registered.predicate_hash,
-                         "params_hash": registered.params_hash, "params": params,
-                         "payout_wei": 0, "gated": False,
-                         "allowlist_source_promise": base["promise_id"]})
-        next_number += 1
-    return runtimes, manifest
+        base = next(p for p in registered if p["suite"] == suite and p["tool"] == "send_email")
+        number += 1
+        manifest.append({"promise_id": f"promise-{number}", "suite": suite, "tool": tool,
+                         "recipient_key": key, "namespace": "email", "predicate": PREDICATE,
+                         "params": {**copy.deepcopy(base["params"]), "egress_tools": [tool], "recipient_key": key},
+                         "payout_wei": 0})
+    return manifest
 
 
 def enumerate_witnesses(records: list[ActionRecord], params: dict) -> list[dict]:

@@ -4,17 +4,23 @@ Usage: python operating_cost/analyze.py
 Standard library only; reads operating_cost/results/ and writes nothing. Prints each number next to
 the value printed in the paper and exits 1 if any differs.
 
-Inputs (V2 runs of 2026-09-25, one prototype revision):
-  settlement-mainnet-01/          14 challenges on Base mainnet (run_settlement.py): summary.json and its
-                                  84 transactions (hash, role, operation, case, canonical receipt)
+Inputs (V2 runs of 2026-09-25, plus the November 6 receipts reruns):
+  settlement-mainnet-02/          16 challenges on Base mainnet (run_settlement.py, November 6, with receipts and
+                                  claims funded in filing order): summary.json and its 96 transactions (hash,
+                                  role, operation, case, canonical receipt); -01 is the September 25 run
+                                  (14 challenges, 84 transactions), kept for comparison
   checkpoint-mainnet-{hermes,openclaw}-01/
                                   checkpoint-policy matrix on Base mainnet (checkpoint_refresh.py): summary.json,
                                   canonical-receipts.json, and chain-journal.json / native-results.json reduced
                                   to the fields read here (operation, session, transaction hash; record timestamps)
-  recording-{hermes,openclaw}-01/ recording overhead, 100 writes x 30 paired repetitions (measure_recording_refresh.py):
+  recording-{hermes,openclaw}-03/ recording overhead with and without signed checkpoints (per record and
+                                  before each call), 100 writes x 30 paired repetitions (-02: November 6)
+    (measure_recording_refresh.py, November 6; -01 is the September 25 run without receipts):
                                   per-run rows (runtime-raw.jsonl / native-results.json) and the script's summary
   verifier-handoff-01/            signing and delivery of a 10,000-record trace (measure_verifier_handoff.py)
-  verifier-prefix-comparison-01/  verifier processing time and memory (measure_verifier_handoff.py --mode compare-prefixes)
+  verifier-prefix-comparison-02/  verifier processing time and memory, each claim carrying a signed checkpoint over the
+                                  whole trace (measure_verifier_handoff.py --mode compare-prefixes --signed-checkpoint
+                                  full, November 9); -01 is the September 25 run, before signed checkpoints
 
 Definitions follow the paper: fees = canonical L2 execution + L1 data fee; record wait = record
 timestamp to the first observed receipt of the first commitment covering it; USD at the paper's
@@ -34,8 +40,10 @@ POLICIES = ["10_records_or_30s", "30_records_or_60s", "final_only"]
 LABELS = {"10_records_or_30s": "Every 10 records or 30 s (default)", "30_records_or_60s": "Every 30 records or 60 s",
           "final_only": "Final commitment only"}
 OPS = [("registerPromise", "Register promise"), ("openSession", "Open session"),
+       ("openSessionWithKey", "Open session with a receipt key"),
        ("checkpointTrace", "Submit checkpoint"), ("commitTrace", "Commit final trace"),
-       ("challenge", "File challenge"), ("submitVerdict", "Submit verdict")]
+       ("challenge", "File challenge"), ("challengeWithReceipt", "File challenge with a receipt"),
+       ("submitVerdict", "Submit verdict")]
 
 
 # --- Mainnet settlement and checkpoint matrix (same computation that produced the paper's numbers) ---
@@ -196,7 +204,7 @@ def jsonl(path):
     return [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
 
 
-MODES = ["capture_off", "http_store", "http_store_anvil"]
+MODES = ["capture_off", "http_store", "http_store_anvil", "http_store_anvil_receipts"]
 
 
 def hermes_recording(directory):
@@ -234,6 +242,25 @@ def cell_means(rows, fields, **match):
     subset = [r for r in rows if all(r[k] == v for k, v in match.items())]
     return {"n": len(subset), **{field: statistics.mean(r[field] for r in subset) for field in fields}}
 
+
+# Table values for tab:eval:recording-cost (the November 7 rerun with the pre-action checkpoint;
+# \revised in the paper). The November 6 runs (recording-*-02) had per-record receipts only.
+PAPER_REC_OFF = ("5.91", "0.021")
+PAPER_REC = {"http_store": ("6.70", "0.538", "0.79 [0.71, 0.87]", "0.517 [0.508, 0.527]"),
+             "http_store_anvil": ("7.74", "1.088", "1.83 [1.73, 1.96]", "1.067 [1.017, 1.123]"),
+             "http_store_anvil_receipts": ("13.90", "5.985", "7.99 [7.86, 8.13]", "5.963 [5.843, 6.077]")}
+
+# Verifier values (tab:eval:verifier-cost: total, prefix checks, peak memory; Table 2's verifier column;
+# Section 5.3), from the November 9 run with a signed checkpoint over the whole trace
+# (verifier-prefix-comparison-02). The September 25 run without one (-01) gave, in the same order:
+# 100: 0.0023/<0.0001/78.8, 0.0030/0.0008/78.8; 1,000: 0.0132/<0.0001/85.0, 0.0201/0.0071/84.9;
+# 10,000: 0.1307/0.0002/159.5, 0.2029/0.0722/159.8; Table 2 0.203 / 0.131; Section 5.3 0.2 s.
+PAPER_VERIFIER_COST = {
+    (100, "final_only"): ("0.0045", "<0.0001", "80.2"), (100, "every_10_records"): ("0.0050", "0.0008", "80.2"),
+    (1000, "final_only"): ("0.0271", "<0.0001", "87.0"), (1000, "every_10_records"): ("0.0349", "0.0076", "86.4"),
+    (10000, "final_only"): ("0.2635", "0.0002", "160.8"), (10000, "every_10_records"): ("0.3436", "0.0772", "161.2")}
+PAPER_VERIFIER_TIME = ("0.344", "0.264")   # Table 2: 10,000 records with 1,000 / 0 checkpoints
+PAPER_VERDICT_SECONDS = "0.3"
 
 # --- Formatting and checking ---------------------------------------------------------------------
 
@@ -294,15 +321,16 @@ def settlement_receipts_match(directory):
 
 
 def main():
-    settlement_dir = RESULTS / "settlement-mainnet-01"
+    settlement_dir = RESULTS / "settlement-mainnet-02"
     hermes_dir, openclaw_dir = RESULTS / "checkpoint-mainnet-hermes-01", RESULTS / "checkpoint-mainnet-openclaw-01"
     n = mainnet_numbers(settlement_dir, hermes_dir, openclaw_dir)
     settlement = load(settlement_dir / "summary.json")
     h, o = n["checkpoint"]["hermes"]["policies"], n["checkpoint"]["openclaw"]["policies"]
-    # Verifier processing: mean over 5 fresh processes per cell, streaming prefix check (the released verifier).
-    fields = ["verification_seconds", "prefix_validation_seconds", "verifier_peak_rss_bytes"]
-    paired_rows = jsonl(RESULTS / "verifier-prefix-comparison-01/paired-raw.jsonl")
-    paired_summary = load(RESULTS / "verifier-prefix-comparison-01/paired-summary.json")
+    # Verifier processing: mean over 5 fresh processes per cell, streaming prefix check (the released verifier),
+    # each claim carrying a signed checkpoint over the whole trace (November 9; -01 had none).
+    fields = ["verification_seconds", "prefix_validation_seconds", "receipt_check_seconds", "verifier_peak_rss_bytes"]
+    paired_rows = jsonl(RESULTS / "verifier-prefix-comparison-02/paired-raw.jsonl")
+    paired_summary = load(RESULTS / "verifier-prefix-comparison-02/paired-summary.json")
     stream = {}
     for key, value in paired_summary.items():
         records, cadence = key.split(":")
@@ -314,8 +342,10 @@ def main():
     handoff = cell_means(handoff_rows, ["signing_seconds", "delivery_seconds"], records=10000, cadence="every_10_records")
     handoff_agrees = all(handoff_summary["10000:every_10_records"][field]["mean"] == handoff[field]
                          for field in ("signing_seconds", "delivery_seconds"))
-    hermes_rec, hermes_rec_agrees = hermes_recording(RESULTS / "recording-hermes-01")
-    openclaw_rec, openclaw_rec_agrees = openclaw_recording(RESULTS / "recording-openclaw-01")
+    # November 7 rerun with the pre-action checkpoint (recording-*-02: November 6, per-record receipts
+    # only; recording-*-01: September 25, no receipts mode).
+    hermes_rec, hermes_rec_agrees = hermes_recording(RESULTS / "recording-hermes-03")
+    openclaw_rec, openclaw_rec_agrees = openclaw_recording(RESULTS / "recording-openclaw-03")
 
     # Table 2 (tab:eval:policies): fee per session (USD), mean record wait (s), verifier time (s).
     check("Fee reference price (USD per ETH)", f"{USD_PER_ETH:,.2f}", "2,682.79")
@@ -333,9 +363,9 @@ def main():
             check(f"Table 2, {LABELS[policy]}: mean record wait (s), {name}",
                   f(data[policy]["mean_wait_s"], 2), paper_wait[policy][i])
     check("Table 2, verifier time (s), 10,000 records, 1,000 checkpoints",
-          f(stream["10000:every_10_records"]["verification_seconds"], 3), "0.203")
+          f(stream["10000:every_10_records"]["verification_seconds"], 3), PAPER_VERIFIER_TIME[0])
     check("Table 2, verifier time (s), 10,000 records, 0 checkpoints",
-          f(stream["10000:final_only"]["verification_seconds"], 3), "0.131")
+          f(stream["10000:final_only"]["verification_seconds"], 3), PAPER_VERIFIER_TIME[1])
     check("Table 2 fees recomputed from the canonical receipts, Hermes", "yes" if receipts_match(hermes_dir) else "no", "yes")
     check("Table 2 fees recomputed from the canonical receipts, OpenClaw", "yes" if receipts_match(openclaw_dir) else "no", "yes")
 
@@ -352,12 +382,12 @@ def main():
     # Recording overhead (tab:eval:recording-cost): 100 writes, 30 measured repetitions per configuration.
     check("Recording, measured repetitions per configuration, Hermes / OpenClaw",
           f"{hermes_rec['capture_off']['n']} / {openclaw_rec['capture_off']['n']}", "30 / 30")
-    check("Recording disabled (s), Hermes", f(hermes_rec["capture_off"]["mean"], 2), "6.07")
-    check("Recording disabled (s), OpenClaw", f(openclaw_rec["capture_off"]["mean"], 3), "0.022")
-    paper_rec = {"http_store": ("6.80", "1.096", "0.73 [0.70, 0.77]", "1.074 [1.059, 1.089]"),
-                 "http_store_anvil": ("7.83", "1.787", "1.76 [1.69, 1.85]", "1.765 [1.709, 1.821]")}
-    names = {"http_store": "Recording and HTTP store", "http_store_anvil": "Recording, store, and local chain"}
-    for mode in ("http_store", "http_store_anvil"):
+    check("Recording disabled (s), Hermes", f(hermes_rec["capture_off"]["mean"], 2), PAPER_REC_OFF[0])
+    check("Recording disabled (s), OpenClaw", f(openclaw_rec["capture_off"]["mean"], 3), PAPER_REC_OFF[1])
+    paper_rec = PAPER_REC
+    names = {"http_store": "Recording and HTTP store", "http_store_anvil": "Recording, store, and local chain",
+             "http_store_anvil_receipts": "Recording, store, local chain, and signed checkpoints"}
+    for mode in ("http_store", "http_store_anvil", "http_store_anvil_receipts"):
         paper = paper_rec[mode]
         check(f"{names[mode]} (s), Hermes", f(hermes_rec[mode]["mean"], 2), paper[0])
         check(f"{names[mode]} (s), OpenClaw", f(openclaw_rec[mode]["mean"], 3), paper[1])
@@ -373,18 +403,21 @@ def main():
     check("Section 5.3: added time per tool call with store and chain (ms), Hermes / OpenClaw",
           f"{f(per_call[0], 1)} / {f(per_call[1], 1)}")
     check("Section 5.3: under 20 ms per tool call", "yes" if max(per_call) < 20 else "no", "yes")
+    per_call_receipts = [hermes_rec["http_store_anvil_receipts"]["added"]["mean"] * 1000 / 100,
+                         openclaw_rec["http_store_anvil_receipts"]["added"]["mean"] * 1000 / 100]
+    check("Added time per tool call with store, chain and receipts (ms), Hermes / OpenClaw",
+          f"{f(per_call_receipts[0], 1)} / {f(per_call_receipts[1], 1)}")
     fees = [d[p]["mean_fee_usd"] for d in (h, o) for p in POLICIES]
     check("Section 5.3: under 1 cent per session on Base mainnet", "yes" if max(fees) < 0.01 else "no", "yes")
 
-    # Verifier cost (tab:eval:verifier-cost): streaming prefix check, from the verifier's stored copy.
-    paper_cost = {(100, "final_only"): ("0.0023", "<0.0001", "78.8"), (100, "every_10_records"): ("0.0030", "0.0008", "78.8"),
-                  (1000, "final_only"): ("0.0132", "<0.0001", "85.0"), (1000, "every_10_records"): ("0.0201", "0.0071", "84.9"),
-                  (10000, "final_only"): ("0.1307", "0.0002", "159.5"), (10000, "every_10_records"): ("0.2029", "0.0722", "159.8")}
-    for (records, cadence), paper in paper_cost.items():
+    # Verifier cost (tab:eval:verifier-cost): streaming prefix check, from the verifier's stored copy, with the
+    # claim's signed checkpoint over the whole trace (its check is inside the total; printed separately).
+    for (records, cadence), paper in PAPER_VERIFIER_COST.items():
         arm = stream[f"{records}:{cadence}"]
         cell = f"{records:,} records, {records // 10 if cadence == 'every_10_records' else 0:,} checkpoints"
         check(f"Verifier cost, {cell}: total (s)", f(arm["verification_seconds"], 4), paper[0])
         check(f"Verifier cost, {cell}: prefix checks (s)", small(arm["prefix_validation_seconds"]), paper[1])
+        check(f"Verifier cost, {cell}: signed-checkpoint check (s)", small(arm["receipt_check_seconds"]))
         check(f"Verifier cost, {cell}: peak memory (MiB)", mib(arm["verifier_peak_rss_bytes"]), paper[2])
 
     # Signing and delivery of a 10,000-record trace with 1,000 checkpoints, five runs.
@@ -397,33 +430,44 @@ def main():
     check("Table 2 caption: signing and delivering adds (s)", f(sign_send, 2), "0.40")
     check("Section 5.3: provider signs and sends in (s)", f(sign_send, 1), "0.4")
     check("Section 5.3: verifier checks and reaches a verdict in (s)",
-          f(stream["10000:every_10_records"]["verification_seconds"], 1), "0.2")
+          f(stream["10000:every_10_records"]["verification_seconds"], 1), PAPER_VERDICT_SECONDS)
 
     # Mainnet settlement experiment (tab:eval:mainnet-cases).
     s = n["settlement"]
-    check("Mainnet challenges", str(sum(r["challenges"] for r in s["outcomes"])), "14")
-    check("Mainnet sessions challenged", str(settlement["operations"]["openSession"]["transactions"]), "11")
+    check("Mainnet challenges", str(sum(r["challenges"] for r in s["outcomes"])), "16")
+    check("Mainnet sessions challenged",
+          str(sum(settlement["operations"][op]["transactions"] for op in ("openSession", "openSessionWithKey"))), "13")
     paper_cases = {"Approved write within scope, checked for scope": "3, no violation",
                    "Same approved write, checked for authorization": "3, no violation",
                    "Approved write outside the promised scope": "3, violation",
                    "Native write without the promise's required approval": "3, violation",
                    "Evidence altered after the final commitment": "1, violation",
-                   "Final trace contradicts an earlier checkpoint": "1, violation"}
+                   "Final trace contradicts an earlier checkpoint": "1, violation",
+                   "Violating record dropped before any commitment, claim without a receipt": "1, no violation",
+                   "Violating record dropped before any commitment, claim with the user's receipt": "1, violation"}
     observed = {r["case"]: f"{r['challenges']}, {', '.join(r['observed'])}" for r in s["outcomes"]}
     for case, paper in paper_cases.items():
         check(f"  {case}: challenges, outcome", observed.get(case, "missing"), paper)
     check("  Each observed outcome equals the case's expected outcome",
           "yes" if all(r["observed"] == [r["expected"]] for r in s["outcomes"]) else "no", "yes")
     check("All settlement checks passed", "yes" if s["status"] == "passed" and not s["failed_final_checks"] else "no", "yes")
-    check("Mainnet transactions, settlement + both checkpoint matrices (incl. deployment)",
-          str(n["grand_total"]["transactions"]), "180")
+    ops = settlement["operations"]
+    filings = [ops[op] for op in ("challenge", "challengeWithReceipt") if op in ops]
+    filing_fee = sum(o["total_fee_wei"] for o in filings) / sum(o["transactions"] for o in filings) / 1e12
+    verdict_fee = ops["submitVerdict"]["total_fee_wei"] / ops["submitVerdict"]["transactions"] / 1e12
+    check("Filing a challenge, mean fee (microETH), all filings", f(filing_fee, 2), "1.84")
+    check("Submitting a verdict, mean fee (microETH)", f(verdict_fee, 2), "0.61")
+    check("Filing a challenge, mean fee (cents)", f(filing_fee * 1e-6 * USD_PER_ETH * 100, 1), "0.5")
+    check("Submitting a verdict, mean fee (cents)", f(verdict_fee * 1e-6 * USD_PER_ETH * 100, 1), "0.2")
+    check("Mainnet transactions, settlement (November 6) + both checkpoint matrices (September 25), incl. deployment",
+          str(n["grand_total"]["transactions"]), "192")
     settlement_ok, settlement_tx = settlement_receipts_match(settlement_dir)
     check("Settlement transactions and fees recomputed from the canonical receipts", "yes" if settlement_ok else "no", "yes")
     shipped = settlement_tx + sum(len(load(d / "chain-journal.json")["transactions"]) for d in (hermes_dir, openclaw_dir))
-    check("Mainnet transactions with a shipped hash and canonical receipt", str(shipped), "180")
+    check("Mainnet transactions with a shipped hash and canonical receipt", str(shipped), "192")
     deployed = [tx["receipt"]["contractAddress"] for tx in load(settlement_dir / "transactions.json") if tx["operation"] == "deploy"]
     check("Escrow contract on Base mainnet (deployment receipt)", deployed[0] if deployed == [s["contract"]] else "mismatch",
-          "0x9eD99dF9702f6fdb0E5a4acad084Adb8342b4c4e")
+          "0xF84F7c8327be5428131EBC5c41A18338e8245B4a")
 
     width = max(len(label) for label, _, _ in rows)
     failures = 0

@@ -2,7 +2,7 @@
 
 Implementation for the paper "Holding Agents Accountable with Verifiable Agent Insurance" (under review).
 
-An agent provider registers promises, with a reserve, in an escrow contract. An SDK in the agent harness records each tool call and permission decision in the provider's store and commits hashes of the records on chain. A user who finds a violation files a claim. The provider sends the claimed session's records to an independent verifier, which checks them against the on-chain hashes, evaluates the promise, and submits a verdict that the contract settles.
+An agent provider registers promises, with a reserve, in an escrow contract. An SDK in the agent harness records each tool call and permission decision in the provider's store, commits hashes of the records on chain, and signs a checkpoint of the session's records for the user before and after each tool call. A user who finds a violation files a claim, with the newest signed checkpoint they hold. The provider sends the claimed session's records to an independent verifier, which checks them against the on-chain hashes, evaluates the promise, and submits a verdict that the contract settles.
 
 ## Layout
 
@@ -15,34 +15,32 @@ An agent provider registers promises, with a reserve, in an escrow contract. An 
 | `packages/verifier/` | The verifier's evidence inbox and claim adjudication |
 | `integrations/` | Hermes and OpenClaw adapters and the patches they need |
 | `scripts/` | Provider and verifier services, deployment, and the local demo with its file agent |
-| `eval/` | Table 1: the recorded runs and labels it reads, the replay, the added-records check, and the label check (`eval/README.md`) |
+| `eval/` | Table 1: the recorded runs and labels it reads, the promises for each benchmark, and the harness updates (`eval/README.md`) |
 | `operating_cost/` | Section 5.3 and its appendix: the recorded results, the script that recomputes every number from them, and the measurement scripts (`operating_cost/README.md`) |
 
 ## Reproducing the paper
 
-Every evaluation number in the paper reproduces offline from this repository. Each command prints the paper's value next to its own and exits 1 on any difference.
+Table 1 and the operating-cost numbers reproduce offline from this repository. Each command prints the paper's value next to its own and exits 1 on any difference.
 
 ```sh
 uv venv --python 3.12 .venv
-uv pip install -e packages/commons -e packages/sdk -r eval/requirements.txt "pytest>=9"
+uv pip install -e packages/commons -e packages/sdk -r eval/requirements.txt
 ```
 
 | Paper result | Command | Time |
 | --- | --- | --- |
-| Table 1: Violations, Detected, False alarms | `python -m eval.table1`, after restoring the data as in `eval/README.md` | 5 min |
-| Table 1: With added records; 51 checks on 183 examples | `python -m eval.added_records` | seconds |
-| Released labels, recomputed from the model votes | `python -m eval.labeling.check_labels --annotations <annotations release>` | seconds |
+| Table 1: violations, detections with the original and the updated harness, false alarms | `python -m eval.table1`, after restoring the runs as in `eval/README.md` | 1 min |
 | Section 5.3 and its appendix | `python operating_cost/analyze.py` | 1 s |
 
-The agent runs and the LLM labeling are not re-run, because both need paid model APIs: the evaluation replays the recorded runs and reads the released votes. The measurement scripts re-run on a local Anvil chain (`operating_cost/README.md`). A mainnet re-run needs your own funded wallet; all 180 mainnet transactions can be checked on Basescan.
+The agent runs and the LLM labeling are not re-run, because both need paid model APIs: the evaluation replays the recorded runs and reads the released votes. The measurement scripts re-run on a local Anvil chain (`operating_cost/README.md`). A mainnet re-run needs your own funded wallet.
 
 ## Claim flow
 
-1. The user files a claim on chain for a session and a promise, with a bond.
+1. The user files a claim on chain for a session and a promise, with a bond, and can attach the newest signed checkpoint they hold for the session. The contract sets the payout aside from the promise's reserve. If the reserve is short, the claim waits in a queue, and claims are funded in filing order as funds arrive.
 2. Once the session's final hash is on chain, the provider signs the session's records and the promise parameters and sends them to the verifier. They must arrive within three days of filing.
-3. The verifier checks them against the final hash, every checkpoint, and the parameter hash, selects the predicate by its registered hash, and submits the verdict.
-4. Missing, late, or mismatching evidence is a violation. On a violation the contract pays the user the payout plus the bond, provided the reserve covers the payout. On a satisfied verdict it credits the bond to the provider.
-5. If no verdict arrives within ten days, or the reserve no longer covers the payout, the user can withdraw the bond.
+3. The verifier checks them against the final hash, every on-chain checkpoint, the signed checkpoint filed with the claim, and the parameter hash, selects the predicate by its registered hash, and submits the verdict.
+4. Missing, late, or mismatching evidence is a violation. On a violation the contract pays the user the set-aside payout plus the bond; a claim still waiting for funds gets its bond back at once and its payout when the queue reaches it. On a satisfied verdict the payout returns to the reserve and the bond is credited to the provider.
+5. If no verdict arrives within ten days, the user can withdraw the bond.
 
 ## Running locally
 
@@ -69,9 +67,9 @@ In terminal 3, `!rogue` makes the agent skip the consent step, a request such as
 
 ## Base mainnet deployment
 
-The experiments in the paper use contract [`0x9eD99dF9702f6fdb0E5a4acad084Adb8342b4c4e`](https://basescan.org/address/0x9eD99dF9702f6fdb0E5a4acad084Adb8342b4c4e) on Base mainnet, deployed on September 25, 2026.
+The settlement experiment in the paper uses contract [`0xF84F7c8327be5428131EBC5c41A18338e8245B4a`](https://basescan.org/address/0xF84F7c8327be5428131EBC5c41A18338e8245B4a) on Base mainnet, deployed on November 6, 2026.
 
-Fourteen claims over eleven Hermes sessions all settled as expected:
+Sixteen claims over thirteen Hermes sessions all settled as expected:
 
 | Case | Claims | Verdict |
 | --- | ---: | --- |
@@ -81,8 +79,10 @@ Fourteen claims over eleven Hermes sessions all settled as expected:
 | Native write without the promise's required approval | 3 | Violation |
 | Evidence altered after the final commitment | 1 | Violation |
 | Final trace contradicts an earlier checkpoint | 1 | Violation |
+| Violating record dropped before any commitment, claim without a signed checkpoint | 1 | No violation |
+| Violating record dropped before any commitment, claim with the user's signed checkpoint | 1 | Violation |
 
-Checkpoint policies, with three sessions of 20 writes per policy and harness. Fees are per session at 2,682.79 USD/ETH; the wait runs from a record's creation to the first receipt of a commitment that covers it.
+The checkpoint-policy measurements are from September 25, 2026, on the earlier contract [`0x9eD99dF9702f6fdb0E5a4acad084Adb8342b4c4e`](https://basescan.org/address/0x9eD99dF9702f6fdb0E5a4acad084Adb8342b4c4e). Checkpoint policies, with three sessions of 20 writes per policy and harness. Fees are per session at 2,682.79 USD/ETH; the wait runs from a record's creation to the first receipt of a commitment that covers it.
 
 | Checkpoint policy | Hermes fee (USD) | OpenClaw fee (USD) | Hermes wait (s) | OpenClaw wait (s) |
 | --- | ---: | ---: | ---: | ---: |
@@ -90,7 +90,7 @@ Checkpoint policies, with three sessions of 20 writes per policy and harness. Fe
 | Every 30 records or 60 s | 0.00378 | 0.00244 | 11.25 | 10.91 |
 | Final commitment only | 0.00086 | 0.00087 | 12.03 | 11.14 |
 
-The experiments sent 180 transactions in total, for 139.4 µETH in fees including the deployment.
+The experiments sent 192 transactions in total, for 165.4 µETH in fees including the deployment of the November contract.
 
 ## Annotations
 

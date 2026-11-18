@@ -100,19 +100,23 @@ def connection(api, url):
             self.lock = threading.Lock()
         def make_request(self, method, params):
             with self.lock:
-                for attempt in range(6):
+                # Public RPCs refuse bursts with 429, and some (publicnode) with 403; a 5xx is a
+                # gateway failure. None of these processed the request, so retrying is safe, except
+                # a 5xx on a send, which a gateway may already have forwarded.
+                retry = {403, 429} if method == "eth_sendRawTransaction" else {403, 429, 500, 502, 503, 504}
+                for attempt in range(8):
                     if url.startswith("https:"):
                         time.sleep(max(0, .26 - (time.monotonic() - self.last)))
                     self.last = time.monotonic()
                     try:
                         result = super().make_request(method, params)
                     except requests.HTTPError as exc:
-                        if exc.response is None or exc.response.status_code != 429 or attempt == 5:
+                        if exc.response is None or exc.response.status_code not in retry or attempt == 7:
                             raise
-                        time.sleep(2 ** attempt)
+                        time.sleep(min(2 ** attempt, 30))
                         continue
-                    if result.get("error", {}).get("code") == -32016 and attempt < 5:
-                        time.sleep(2 ** attempt)
+                    if result.get("error", {}).get("code") == -32016 and attempt < 7:
+                        time.sleep(min(2 ** attempt, 30))
                         continue
                     return result
     return api.Web3(Paced())

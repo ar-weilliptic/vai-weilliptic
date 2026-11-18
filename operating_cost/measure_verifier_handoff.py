@@ -59,6 +59,13 @@ PREFIX_BOUNDARY = (
     "high-water mark (imports and fixture read included; no separate store process exists); growth is peak minus "
     "the high-water mark before the call. The only arm difference is the worker-local aa_verifier.check_prefixes "
     "binding: streaming = the verifier's own check_prefixes_streaming, legacy = aa_commons.trace.check_prefixes.")
+# --signed-checkpoint full: the claim carries a signed checkpoint ("receipt" in code) over the whole
+# trace, so process_challenge also runs aa_commons.receipts.check_filed_receipt (its own phase timer).
+RECEIPT_BOUNDARY = (
+    " With --signed-checkpoint full, the fixture claim carries a signed checkpoint covering the whole trace "
+    "(count = number of records, value = chain_hash over them, computed by the parent outside all workers and "
+    "passed in; the contract checked the signature at filing, so the verifier does not), and the same "
+    "process_challenge call also runs check_filed_receipt, timed as receipt_check_seconds. Both arms run it.")
 
 
 def rss_bytes():
@@ -83,8 +90,9 @@ class FixtureEscrow:
     challengedAt). The claim is open, the session's final commitment is on chain and fixture
     chain time is inside the evidence deadline, so the receiver accepts the first submission.
     """
-    def __init__(self, fixture, provider):
+    def __init__(self, fixture, provider, receipt=(0, '0x' + '00' * 32)):
         self.fixture, self.provider = fixture, provider
+        self.receipt = receipt
         self.w3 = SimpleNamespace(eth=SimpleNamespace(chain_id=CHAIN_ID,
                                     get_block=lambda _tag: {"timestamp": CHAIN_TIME}))
         self.contract = SimpleNamespace(address=ESCROW_ADDRESS)
@@ -103,6 +111,10 @@ class FixtureEscrow:
     def get_session(self, sid):
         assert sid == self.fixture["session_id"]
         return (self.provider, "0x" + "34" * 20, bytes.fromhex(self.fixture["trace_hash"][2:]), 1, 1, True)
+
+    def get_claim_receipt(self, cid):   # default: no receipt filed with the claim
+        assert cid == CLAIM_ID
+        return self.receipt
 
     def get_checkpoints(self, sid):
         assert sid == self.fixture["session_id"]
@@ -199,7 +211,11 @@ def verify(args):
     fixture = json.loads(args.fixture.read_text())
     phases = {key: 0.0 for key in ("inbox_read_seconds", "final_hash_seconds", "params_hash_seconds",
                                    "prefix_validation_seconds", "predicate_seconds")}
-    digests = []
+    receipt = (0, '0x' + '00' * 32)
+    if args.receipt_count:
+        receipt = (int(args.receipt_count), args.receipt_value)
+        phases["receipt_check_seconds"] = 0.0
+    digests, receipt_results = [], []
 
     def measured(name, fn, *values):
         result, seconds = elapsed(lambda: fn(*values))
@@ -232,20 +248,31 @@ def verify(args):
     api.verifier.check_prefixes = lambda records, points, sid: measured(
         "prefix_validation_seconds", prefix_check, records, points, sid)
     api.verifier.registry = Registry()
+    filed_receipt_check = api.verifier.check_filed_receipt
+
+    def check_receipt(*values):
+        result = measured("receipt_check_seconds", filed_receipt_check, *values)
+        receipt_results.append(result)
+        return result
+
+    api.verifier.check_filed_receipt = check_receipt
     inbox = Inbox(args.database, CHAIN_ID, ESCROW_ADDRESS)
-    chain = FixtureEscrow(fixture, Account.from_key(BENCHMARK_KEY).address)
+    chain = FixtureEscrow(fixture, Account.from_key(BENCHMARK_KEY).address, receipt)
     rss_before, cpu_before = rss_bytes(), time.process_time()
     verdict, duration = elapsed(lambda: api.verifier.process_challenge(chain, inbox, CLAIM_ID, "verifier"))
     cpu_seconds, peak = time.process_time() - cpu_before, rss_bytes()
     if verdict["violated"] is not False or digests != [fixture["trace_hash"]]:
         raise AssertionError(f"new evidence path changed the frozen verdict: {verdict}")
+    if receipt_results != (["record"] if args.receipt_count else []):
+        raise AssertionError(f"the filed signed checkpoint was not checked as a record receipt: {receipt_results}")
     original.dump(args.worker_output, {"verification_seconds": duration, **phases,
         "verifier_cpu_seconds": cpu_seconds, "verifier_peak_rss_bytes": peak,
         "verifier_peak_rss_before_processing_bytes": rss_before,
         "verifier_peak_rss_growth_bytes": max(0, peak - rss_before), "verdict": verdict,
         "final_digest": digests[0], "verifier_pid": os.getpid(),
         "prefix_implementation": args.prefix_implementation,
-        "prefix_function_sha256": hashlib.sha256(inspect.getsource(prefix_check).encode()).hexdigest()})
+        "prefix_function_sha256": hashlib.sha256(inspect.getsource(prefix_check).encode()).hexdigest(),
+        **({"receipt_count": receipt[0], "receipt_value": receipt[1]} if args.receipt_count else {})})
 
 
 def subprocess_command(args, mode, *options):
@@ -426,6 +453,10 @@ def compare_prefixes(args):
     from eth_account import Account
     from aa_sdk.evidence import DOMAIN, EVIDENCE_WINDOW, VERSION, create_envelope, recover_provider
     from aa_verifier.inbox import EvidenceInbox
+    from aa_commons.receipts import chain_hash, check_filed_receipt
+    from web3 import Web3
+    full_receipt = args.signed_checkpoint == "full"
+    metrics = PREFIX_METRICS + (("receipt_check_seconds",) if full_receipt else ())
     original.assert_legacy_unchanged(args.source_archive, api)
     if api.verifier.check_prefixes is not api.streaming:
         raise AssertionError("the current verifier no longer binds the streaming prefix checker")
@@ -461,7 +492,8 @@ def compare_prefixes(args):
         "source_sha256": source_hashes, "archived_input_sha256": input_hashes,
         "original_worker_source_sha256": original.ORIGINAL_SHA256,
         "design": "September 21 design: shuffled (size, cadence, repetition) pairs, shuffled arm order within pairs, one fresh sequential process per worker",
-        "measurement_boundary": PREFIX_BOUNDARY, "metrics": PREFIX_METRICS,
+        "measurement_boundary": PREFIX_BOUNDARY + (RECEIPT_BOUNDARY if full_receipt else ""), "metrics": metrics,
+        "signed_checkpoint": args.signed_checkpoint,
         "claim_flow": {"protocol": "V2 verifier-owned evidence deadline", "envelope_domain": DOMAIN.decode().strip(),
                        "envelope_version": VERSION, "evidence_window_seconds": EVIDENCE_WINDOW,
                        "fixture_filed_at": FILED_AT, "fixture_chain_time": CHAIN_TIME},
@@ -482,6 +514,14 @@ def compare_prefixes(args):
             raise AssertionError("unexpected archived checkpoint cadence")
         records, _spec = reconstructed_records(args, api, final_only)
         evidence = [record.to_dict() for record in records]
+        signed = None
+        if full_receipt:
+            # Worst case: a signed checkpoint over the whole trace, as a user who keeps receipts would
+            # file it. The session id is the verifier's own Web3.to_hex form of the on-chain bytes.
+            session_id = Web3.to_hex(bytes.fromhex(final_only["session_id"][2:]))
+            signed = (len(records), chain_hash(records, session_id, len(records)))
+            if len(records) != n or check_filed_receipt(records, session_id, *signed) != "record":
+                raise AssertionError("the full-trace signed checkpoint does not reproduce")
         for cadence, fixture in fixtures.items():
             # The receiver's authenticate-then-save step, outside all workers and timings.
             envelope = create_envelope(FixtureEscrow(fixture, account.address), CLAIM_ID, evidence, PARAMS, account)
@@ -497,9 +537,13 @@ def compare_prefixes(args):
             prepared[n, cadence] = {"fixture": inputs / f"scaling-fixture-{n}-{cadence}.json",
                                     "database": database, "receipt": receipt,
                                     "checkpoints": len(fixture["checkpoints"])}
+            if full_receipt:
+                prepared[n, cadence]["signed_checkpoint"] = list(signed)
         print(f"prepared {n}-record inboxes", flush=True)
     metadata["prepared_inboxes"] = {f"{n}:{cadence}": {"database": str(item["database"]), "receipt": item["receipt"],
-                                    "checkpoints": item["checkpoints"]} for (n, cadence), item in prepared.items()}
+                                    "checkpoints": item["checkpoints"],
+                                    **({"signed_checkpoint": item["signed_checkpoint"]} if full_receipt else {})}
+                                    for (n, cadence), item in prepared.items()}
     original.dump(args.output / "metadata.json", metadata)
     runs = original.schedule(args.sizes, args.repetitions, args.seed)
     original.dump(args.output / "schedule.json", runs)
@@ -511,6 +555,8 @@ def compare_prefixes(args):
         command = subprocess_command(args, "verify", "--fixture", item["fixture"], "--database", item["database"],
                                      "--worker-output", worker_output,
                                      "--prefix-implementation", cell["implementation"])
+        if full_receipt:
+            command += ["--receipt-count", str(item["signed_checkpoint"][0]), "--receipt-value", item["signed_checkpoint"][1]]
         subprocess.run(command, check=True, cwd=REPO)
         row = json.loads(worker_output.read_text())
         if row["prefix_implementation"] != cell["implementation"]:
@@ -523,7 +569,7 @@ def compare_prefixes(args):
         print(f"{len(rows)}/{len(runs)} {cell['records']} {cell['cadence']} {cell['implementation']} "
               f"rep {cell['repetition'] + 1}: total {row['verification_seconds']:.6f}s; "
               f"prefix {row['prefix_validation_seconds']:.6f}s", flush=True)
-    summary = original.summarize(rows, PREFIX_METRICS)   # asserts digest/verdict agreement per pair
+    summary = original.summarize(rows, metrics)   # asserts digest/verdict agreement per pair
     original.dump(args.output / "paired-summary.json", summary)
     if sources() != source_hashes or any(original.sha256(path) != digest for path, digest in input_hashes.items()):
         raise RuntimeError("source or frozen inputs changed during benchmark; results must not be used")
@@ -549,6 +595,11 @@ def main():
     parser.add_argument("--seed", type=int, help="default 20260925 (run) or 20260921 (compare-prefixes)")
     parser.add_argument("--prefix-implementation", choices=original.IMPLEMENTATIONS, default="streaming",
                         help="verify worker only: aa_verifier.check_prefixes binding inside this process")
+    parser.add_argument("--signed-checkpoint", choices=("none", "full"), default="none",
+                        help="compare-prefixes only: full = each claim carries a signed checkpoint over the whole "
+                             "trace, which the verifier checks (default none, as in verifier-prefix-comparison-01)")
+    parser.add_argument("--receipt-count", type=int, help="verify worker only: filed signed checkpoint count")
+    parser.add_argument("--receipt-value", help="verify worker only: filed signed checkpoint chain value")
     parser.add_argument("--dependency-path", type=Path)
     parser.add_argument("--fixture", type=Path)
     parser.add_argument("--provider-data", type=Path)

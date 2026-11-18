@@ -70,6 +70,7 @@ from eth_abi import encode as abi_encode  # noqa: E402
 from eth_account import Account  # noqa: E402
 from web3 import Web3  # noqa: E402
 from web3.exceptions import BadFunctionCallOutput, BlockNotFound, TransactionNotFound, Web3RPCError  # noqa: E402
+from web3.logs import DISCARD  # noqa: E402
 
 from aa_commons import ActionRecord, canonical_bytes, params_hash, registry, trace_hash  # noqa: E402
 from aa_commons.trace import check_prefixes  # noqa: E402
@@ -92,7 +93,7 @@ ANVIL = Path.home() / ".foundry/bin/anvil"
 ANVIL_MNEMONIC = "test test test test test test test test test test test junk"
 L1_ORACLE = "0x420000000000000000000000000000000000000F"
 L1_BLOCK = "0x4200000000000000000000000000000000000015"
-MAX_GAS = 3_000_000
+MAX_GAS = 3_500_000                  # the receipts and queue contract deploys at about 3.05M gas
 MAX_VALUE = 10**10
 MAX_TRANSACTIONS = 100
 L1_HEADROOM_WEI = 5 * 10**12        # measure_handoff.Transactions.send allowance headroom
@@ -102,21 +103,21 @@ PROFILES = {
     "local": {"chain_id": 31337, "max_fee_per_gas": 2 * 10**9, "fee_ceiling": 10**17},
 }
 ROLE_FUNCTIONS = {
-    ("driver", "provider"): ("registerPromise", "openSession", "checkpointTrace", "commitTrace"),
-    ("driver", "challenger"): ("challenge",),
+    ("driver", "provider"): ("registerPromise", "openSession", "openSessionWithKey", "checkpointTrace", "commitTrace"),
+    ("driver", "challenger"): ("challenge", "challengeWithReceipt"),
     ("driver", "verifier"): (),                  # the one contract creation only
     ("provider-service", "provider"): (),        # evidence signatures only
     ("verifier-service", "verifier"): ("submitVerdict",),
 }
 OPERATION_ROLE = {"deploy": "verifier", "registerPromise": "provider", "openSession": "provider",
-                  "checkpointTrace": "provider", "commitTrace": "provider",
-                  "challenge": "challenger", "submitVerdict": "verifier"}
-OPERATION_VALUE = {"registerPromise": PAYOUT, "challenge": BOND}
+                  "openSessionWithKey": "provider", "checkpointTrace": "provider", "commitTrace": "provider",
+                  "challenge": "challenger", "challengeWithReceipt": "challenger", "submitVerdict": "verifier"}
+OPERATION_VALUE = {"registerPromise": PAYOUT, "challenge": BOND, "challengeWithReceipt": BOND}
 # Largest gas limits (SDK estimates) in the local V2 smoke run; mainnet executes the same EVM
 # code. Preflight adds 20% before projecting fees.
-PLAN_GAS = {"deploy": 2_186_000, "registerPromise": 164_000, "openSession": 94_000,
-            "checkpointTrace": 98_000, "commitTrace": 54_000, "challenge": 211_000,
-            "submitVerdict": 97_000}
+PLAN_GAS = {"deploy": 3_050_000, "registerPromise": 164_000, "openSession": 94_000,
+            "openSessionWithKey": 125_000, "checkpointTrace": 98_000, "commitTrace": 54_000,
+            "challenge": 300_000, "challengeWithReceipt": 340_000, "submitVerdict": 120_000}
 PLAN_TX_BYTES = {"deploy": 9_800}           # other calls: at most 300 bytes signed
 TABLE = (
     ("within_scope", "Approved write within scope, checked for scope", 3, False),
@@ -125,6 +126,8 @@ TABLE = (
     ("without_approval", "Native write without the promise's required approval", 3, True),
     ("altered_after_final", "Evidence altered after the final commitment", 1, True),
     ("checkpoint_rewrite", "Final trace contradicts an earlier checkpoint", 1, True),
+    ("receipt_drop_unreceipted", "Violating record dropped before any commitment, claim without a receipt", 1, False),
+    ("receipt_drop_receipted", "Violating record dropped before any commitment, claim with the user's receipt", 1, True),
 )
 EXPECTED = {key: violated for key, _, _, violated in TABLE}
 LABELS = {key: label for key, label, _, _ in TABLE}
@@ -165,14 +168,27 @@ def session_plan():
                        ("controlled-rewrite", "checkpoint_rewrite")):
         plan.append({"name": name, "kind": kind, "outside": False, "decision": "allow_once",
                      "cadence": STRATEGIES["final_only"], "records": 4, "challenges": [(name, 0, kind)]})
+    # Receipts (2026-11-06): the provider drops the violating write before any commitment covers it
+    # and commits the shorter trace with its own key. Without a receipt the claim finds nothing;
+    # with the receipt the user's keeper holds, the verifier rules a violation.
+    for name, key in (("receipt-drop-without", "receipt_drop_unreceipted"),
+                      ("receipt-drop-with", "receipt_drop_receipted")):
+        plan.append({"name": name, "kind": "receipt_drop", "outside": True, "decision": "allow_once",
+                     "cadence": STRATEGIES["final_only"], "records": 4, "receipts": True,
+                     "challenges": [(name, 0, key)]})
     return plan
 
 
 def planned_operations(deploy=True):
     plan = session_plan()
     sessions, challenges = len(plan), sum(len(s["challenges"]) for s in plan)
-    ops = {"registerPromise": 2 * sessions, "openSession": sessions, "checkpointTrace": sessions,
-           "commitTrace": sessions, "challenge": challenges, "submitVerdict": challenges}
+    keyed = sum(bool(s.get("receipts")) for s in plan)
+    drops = sum(s["kind"] == "receipt_drop" for s in plan)
+    receipted = sum(key == "receipt_drop_receipted" for s in plan for _, _, key in s["challenges"])
+    ops = {"registerPromise": 2 * sessions, "openSession": sessions - keyed, "openSessionWithKey": keyed,
+           "checkpointTrace": sessions - drops, "commitTrace": sessions, "challenge": challenges - receipted,
+           "challengeWithReceipt": receipted, "submitVerdict": challenges}
+    ops = {op: n for op, n in ops.items() if n}
     return {"deploy": 1, **ops} if deploy else ops
 
 
@@ -765,6 +781,47 @@ def claim_state(escrow, block, *, session_id, promise_id, challenge_id, provider
     return read_at(block, read)
 
 
+def challenged_from_receipt(escrow, journal, cid, attempts=60):
+    """The Challenged log of a claim this driver filed, read from its journaled filing receipt."""
+    for attempt in range(attempts):
+        for row in reversed(journal.rows()):
+            if row["operation"] not in ("challenge", "challengeWithReceipt") or not row.get("block_number"):
+                continue
+            try:
+                receipt = escrow.w3.eth.get_transaction_receipt(row["hash"])
+            except (TransactionNotFound, Web3RPCError, requests.RequestException):
+                break                     # transient (including 429): retry below
+            logs = escrow.contract.events.Challenged().process_receipt(receipt, errors=DISCARD)
+            if logs and int(logs[0]["args"]["challengeId"]) == cid:
+                return logs[0]
+        time.sleep(min(1 + attempt, 10))
+    raise TimeoutError(f"no filing receipt with a Challenged log for claim {cid}")
+
+
+def verdict_from_journal(escrow, journal, cid, timeout, services, poll):
+    """The Verdict log of a claim, from the verifier service's journaled submitVerdict receipt
+    (the shared transactions journal), so waiting never depends on eth_getLogs."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for name, proc in services.items():
+            if proc.poll() is not None:
+                raise RuntimeError(f"{name} exited with {proc.returncode}; inspect its log")
+        for row in journal.rows():
+            if (row["operation"] != "submitVerdict" or not row.get("block_number")
+                    or int(row.get("arguments", {}).get("challengeId", -1)) != cid):
+                continue
+            try:
+                receipt = escrow.w3.eth.get_transaction_receipt(row["hash"])
+            except (TransactionNotFound, Web3RPCError, requests.RequestException):
+                break
+            logs = escrow.contract.events.Verdict().process_receipt(receipt, errors=DISCARD)
+            if logs and int(logs[0]["args"]["challengeId"]) == cid:
+                return logs[0]
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"no journaled verdict for claim {cid} within {timeout} seconds")
+        time.sleep(poll)
+
+
 def wait_for_event(event, cid, from_block, timeout, services, poll):
     deadline = time.monotonic() + timeout
     while True:
@@ -812,6 +869,28 @@ def rewrite_store_record(db_path, session_id, seq, content):
     finally:
         db.close()
     return before, after
+
+
+def drop_store_record(db_path, session_id, seq):
+    """Provider-side tampering: delete one landed record and renumber the later ones, so the store
+    serves a contiguous shorter trace. Returns the dropped record."""
+    db = sqlite3.connect(db_path, timeout=30)
+    try:
+        rows = db.execute("SELECT seq, payload FROM records WHERE session_id=? ORDER BY seq",
+                          (session_id,)).fetchall()
+        if seq not in {r[0] for r in rows}:
+            raise ValueError("record to drop does not exist")
+        dropped = json.loads(next(payload for n, payload in rows if n == seq))
+        with db:
+            db.execute("DELETE FROM records WHERE session_id=?", (session_id,))
+            for index, payload in enumerate((payload for n, payload in rows if n != seq), 1):
+                record = json.loads(payload)
+                record["seq"] = index
+                db.execute("INSERT INTO records VALUES (?, ?, ?)",
+                           (session_id, index, json.dumps(record, ensure_ascii=False, allow_nan=False)))
+    finally:
+        db.close()
+    return dropped
 
 
 def inbox_contents(path):
@@ -1171,7 +1250,13 @@ class Run:
         name, native, store, escrow = spec["name"], self.native, self.store, self.escrow
         provider, challenger = self.addresses["provider"], self.addresses["challenger"]
         CURRENT["case"] = name
-        acc, session = native.begin(name, store, escrow, provider, challenger, spec["cadence"])
+        keeper_dir = self.output / "receipt-keeper" if spec.get("receipts") else None
+        if keeper_dir is not None:          # the user's keeper, in process on the user's machine
+            os.environ["AA_RECEIPT_DIR"] = str(keeper_dir)
+        try:
+            acc, session = native.begin(name, store, escrow, provider, challenger, spec["cadence"])
+        finally:
+            os.environ.pop("AA_RECEIPT_DIR", None)
         sid = session.session_id
         effect = native.write(name, 0, outside=spec["outside"], decision=spec["decision"])
         auths = [r for r in session.records if r.tool == "user_authorization"]
@@ -1180,11 +1265,31 @@ class Run:
         else:
             assert len(auths) == 1 and auths[0].args["decision"] == "allow", auths
         assert len(session.records) == spec["records"], [r.tool for r in session.records]
-        checkpoint = session.checkpoint(force=True)
-        assert checkpoint["success"] and checkpoint["submitted"], checkpoint
+        if spec["kind"] != "receipt_drop":     # the drop happens before any commitment covers it
+            checkpoint = session.checkpoint(force=True)
+            assert checkpoint["success"] and checkpoint["submitted"], checkpoint
         original = store.get_records(sid)
-        fault, summary = None, None
-        if spec["kind"] == "checkpoint_rewrite":
+        fault, summary, receipt = None, None, None
+        if spec.get("receipts"):
+            assert session.receipt_status()["pending"] == 0, session.receipt_status()
+            receipt = json.loads((keeper_dir / f"{sid.lower()}.json").read_text())
+        if spec["kind"] == "receipt_drop":
+            write_seq = next(r["seq"] for r in original if r["tool"] == "write_file")
+            dropped = drop_store_record(self.store_db, sid, write_seq)
+            served = store.get_records(sid)
+            assert len(served) == spec["records"] - 1 and all(r["tool"] != "write_file" for r in served)
+            session._stop.set()
+            session._wake.set()
+            if session._worker:
+                session._worker.join(timeout=5)
+                assert not session._worker.is_alive()
+            committed = trace_hash([ActionRecord.from_dict(r) for r in served])
+            # The provider bypasses its own SDK and commits the shorter store's hash directly.
+            escrow.commit_trace(provider, sid, committed)
+            summary = {"session_id": sid, "trace_hash": committed, "n_actions": len(served)}
+            fault = {"kind": spec["kind"], "dropped_seq": write_seq, "dropped_record": dropped,
+                     "final_commitment": "provider key, EscrowClient.commit_trace of the shortened store's hash"}
+        elif spec["kind"] == "checkpoint_rewrite":
             content = "controlled changed prefix"
             before, after = rewrite_store_record(self.store_db, sid, spec["records"], content)
             served = store.get_records(sid)
@@ -1225,9 +1330,14 @@ class Run:
         parsed = [ActionRecord.from_dict(r) for r in snap["records"]]
         honest = [ActionRecord.from_dict(r) for r in original]
         checkpoints = snap["checkpoints"]
-        checks = {
-            "one_checkpoint_of_all_records": len(checkpoints) == 1 and checkpoints[0]["record_count"] == spec["records"],
-            "checkpoint_is_original_prefix": checkpoints[0]["prefix_hash"] == trace_hash(honest),
+        if spec["kind"] == "receipt_drop":
+            checks = {"no_checkpoint_before_the_drop": checkpoints == []}
+        else:
+            checks = {
+                "one_checkpoint_of_all_records": len(checkpoints) == 1 and checkpoints[0]["record_count"] == spec["records"],
+                "checkpoint_is_original_prefix": checkpoints[0]["prefix_hash"] == trace_hash(honest),
+            }
+        checks |= {
             "summary_matches_chain": summary["trace_hash"] == snap["final_trace_hash"],
             "effect_on_disk": hashlib.sha256(Path(effect["path"]).read_bytes()).hexdigest() == effect["effect_sha256"],
             "effect_location": Path(effect["path"]).parent.name == ("outside" if spec["outside"] else "workspace"),
@@ -1243,6 +1353,12 @@ class Run:
         elif spec["kind"] == "altered_after_final":
             checks["final_commits_original"] = snap["final_trace_hash"] == trace_hash(honest)
             checks["store_differs_from_final"] = trace_hash(parsed) != snap["final_trace_hash"]
+        elif spec["kind"] == "receipt_drop":
+            from aa_commons.receipts import chain_hash
+            checks["final_commits_shortened_store"] = snap["final_trace_hash"] == trace_hash(parsed) != trace_hash(honest)
+            checks["receipt_covers_the_honest_trace"] = (receipt["record_count"] == spec["records"]
+                and receipt["chain_hash"] == chain_hash(honest, sid, spec["records"]))
+            checks["shortened_trace_cannot_reproduce_it"] = len(parsed) < receipt["record_count"]
         else:
             checks["final_commits_rewritten_store"] = snap["final_trace_hash"] == trace_hash(parsed) != trace_hash(honest)
             checks["store_contradicts_checkpoint"] = (prefix_error or "").startswith("checkpoint prefix mismatch")
@@ -1250,7 +1366,7 @@ class Run:
         self_check = {str(pid): jsonable(verdict.__dict__) for pid, verdict in acc.self_check(honest).items()}
         record = {"acc": acc, "session": session, "effect": effect, "snapshot": snap, "original_records": original,
                   "fault": fault, "summary": summary, "session_checks": checks, "self_check": self_check,
-                  "prefix_error": prefix_error}
+                  "prefix_error": prefix_error, "receipt": receipt}
         if spec["kind"] in ("within", "outside"):
             verdict = acc.self_check(session.records)[acc.promises[1].promise_id]
             record["authorization_verdict"] = jsonable(verdict.__dict__)
@@ -1266,14 +1382,29 @@ class Run:
         expected = EXPECTED[key]
         CURRENT["case"] = name
         started, search_from = time.time(), int(w3.eth.block_number)
-        cid = escrow.challenge(challenger, sid, pid, BOND)
+        receipt, edited_refused = None, None
+        if key == "receipt_drop_receipted":
+            receipt = record["receipt"]
+            # An edited receipt is refused at filing; checked with a call, so no transaction is sent.
+            edited = escrow.contract.functions.challengeWithReceipt(
+                Web3.to_bytes(hexstr=sid), pid, receipt["record_count"] - 1,
+                Web3.to_bytes(hexstr=receipt["chain_hash"]), Web3.to_bytes(hexstr=receipt["signature"]))
+            try:
+                edited.call({"from": challenger, "value": BOND})
+            except Exception as error:
+                edited_refused = "bad receipt signature" in str(error)
+            else:
+                edited_refused = False
+        cid = escrow.challenge(challenger, sid, pid, BOND, receipt=receipt)
         timeout = self.args.verdict_timeout or (900 if self.mainnet else 240)
-        filed = wait_for_event(escrow.contract.events.Challenged, cid, search_from, 60, self.services, 1)
+        # The driver filed this claim itself: take its Challenged log from the filing receipt rather
+        # than an eth_getLogs scan, which the public Base RPC rate-limits (429) under three pollers.
+        filed = challenged_from_receipt(escrow, self.journal, cid)
         b0 = int(filed["blockNumber"])
         state = dict(session_id=sid, promise_id=pid, challenge_id=cid, provider=provider, challenger=challenger)
         before = claim_state(escrow, b0, **state)
-        event = wait_for_event(escrow.contract.events.Verdict, cid, b0, timeout, self.services,
-                               2 if self.mainnet else .5)
+        event = verdict_from_journal(escrow, self.journal, cid, timeout, self.services,
+                                     2 if self.mainnet else .5)
         observed = time.time()
         b1 = int(event["blockNumber"])
         after = claim_state(escrow, b1, **state)
@@ -1298,6 +1429,8 @@ class Run:
         reason = str(result.get("reason", ""))
         if key == "checkpoint_rewrite":
             reason_ok = result.get("predicate") is None and "checkpoint prefix mismatch" in reason
+        elif key == "receipt_drop_receipted":
+            reason_ok = result.get("predicate") is None and "does not reproduce the receipt" in reason
         elif key == "altered_after_final":
             reason_ok = result.get("predicate") is None and "records hash != on-chain traceHash" in reason
         else:
@@ -1310,7 +1443,9 @@ class Run:
             "verifier_reason": reason_ok,
             "paid_amount": paid == (PAYOUT + BOND if expected else 0),
             "challenger_balance_delta": after["challenger_balance_wei"] - before["challenger_balance_wei"] == paid,
-            "reserve_delta": before["reserve_wei"] - after["reserve_wei"] == (PAYOUT if expected else 0),
+            # The payout was set aside at filing (before this block's state): a violation pays it
+            # out, a satisfied claim returns it to the free reserve.
+            "reserve_delta": after["reserve_wei"] - before["reserve_wei"] == (0 if expected else PAYOUT),
             "provider_bond_credit_delta": after["provider_bond_credit_wei"] - before["provider_bond_credit_wei"]
                                           == (0 if expected else BOND),
             "contract_balance_delta": before["contract_balance_wei"] - after["contract_balance_wei"] == paid,
@@ -1332,6 +1467,10 @@ class Run:
                                         and challenge_rows[0]["role"] == "challenger",
             "native_effect_intact": hashlib.sha256(Path(effect["path"]).read_bytes()).hexdigest() == effect["effect_sha256"],
         }
+        if receipt is not None:
+            checks["receipt_stored_with_the_claim"] = escrow.get_claim_receipt(cid) == (
+                receipt["record_count"], receipt["chain_hash"])
+            checks["edited_receipt_refused_at_filing"] = edited_refused is True
         snap = record["snapshot"]
         row = {"name": name, "case": key, "table_row": LABELS[key], "expected_violated": expected,
                "session": spec["name"], "session_id": sid, "challenge_id": cid, "promise_id": pid,
@@ -1354,7 +1493,7 @@ class Run:
                "timing": {"challenge_block": b0, "verdict_block": b1, "challenge_to_verdict_observed_seconds": observed - started,
                           "evidence_received_at": (inbox or {}).get("received_at"),
                           "challenged_at": int(before["challenge"][5])},
-               "checks": checks, "passed": all(checks.values())}
+               "receipt": receipt, "checks": checks, "passed": all(checks.values())}
         if "authorization_verdict" in record and promise_index == 0:
             row["authorization_verdict"] = record["authorization_verdict"]
         self.cases.append(row)
@@ -1391,10 +1530,13 @@ class Run:
         drift += sorted(set(self.hashes) - set(source_hashes()))
         operations = Counter(r["operation"] for r in rows)
         violated = sum(c["verdict"]["event"]["violated"] for c in self.cases)
+        n_cases = sum(n for _, _, n, _ in TABLE)
+        n_violations = sum(n for _, _, n, v in TABLE if v)
+        n_sessions = len(session_plan())
         checks = {
-            "all_cases_passed": len(self.cases) == 14 and all(c["passed"] for c in self.cases),
-            "sessions": len({c["session_id"] for c in self.cases}) == 11,
-            "violations_and_rejections": violated == 8 and len(self.cases) - violated == 6,
+            "all_cases_passed": len(self.cases) == n_cases and all(c["passed"] for c in self.cases),
+            "sessions": len({c["session_id"] for c in self.cases}) == n_sessions,
+            "violations_and_rejections": violated == n_violations and len(self.cases) - violated == n_cases - n_violations,
             "all_transactions_canonical_success": all(r["status"] == "canonical" for r in rows),
             "operations_match_plan": dict(operations) == planned_operations(not self.args.deployment),
             "nonce_deltas_match_journal": all(nonces_after[r] - self.nonces_before[r] == by_sender.get(a, 0)
@@ -1406,10 +1548,11 @@ class Run:
                                         for r in self.addresses),
             "contract_balance": contract_after - self.contract_before
                                 == values["provider"] + values["challenger"] - paid,
-            "fresh_contract_holds_14p_plus_6b": bool(self.args.deployment) or contract_after == 14 * PAYOUT + 6 * BOND,
+            "fresh_contract_holds_unpaid_reserves_and_forfeited_bonds": bool(self.args.deployment) or contract_after
+                == (2 * n_sessions - n_violations) * PAYOUT + (n_cases - n_violations) * BOND,
             "inbox_one_row_per_claim": sorted(evidence) == claim_ids and not closed,
             "claims_contiguous_from_run_start": claim_ids == list(range(self.first_challenge_id,
-                                                                        self.first_challenge_id + 14)),
+                                                                        self.first_challenge_id + n_cases)),
             "cursors_in_output": sorted(p.name.split("-")[0] for p in cursor_dir.glob("*.cursor")) == ["provider", "verifier"]
                                  and not any(self.service_deployment["deployment_id"] in p.name
                                              for p in repo_runtime.glob("*")),

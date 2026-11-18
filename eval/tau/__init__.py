@@ -1,5 +1,1 @@
-"""Cohort-native Tau replay and causal coverage evaluation."""
-
-from .evaluate import evaluate_tau
-
-__all__ = ["evaluate_tau"]
+"""Tau3-bench evaluation: the rerun's scoring (v2), the paper corpus loader and the capture CLI."""

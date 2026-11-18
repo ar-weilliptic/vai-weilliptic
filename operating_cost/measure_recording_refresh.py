@@ -197,7 +197,8 @@ def runtime(args, chain, services):
     workload = [{"path": str(directory / f"record-{i:04d}.txt"), "content": content} for i in range(args.actions)]
     dump(args.output / "native-workload.json", workload)
     rng = random.Random(args.seed)
-    modes = ["capture_off", "http_store", "http_store_anvil"]
+    modes = ["capture_off", "http_store", "http_store_anvil", "http_store_anvil_receipts"]
+    keeper_dir = args.output / "receipt-keeper"
     rows = []
     procs = [psutil.Process(p.pid) for p in services.children]
     def service_cpu():
@@ -213,9 +214,14 @@ def runtime(args, chain, services):
         setup_start = time.perf_counter()
         if mode != "capture_off":
             native.plugin.register(native.context)
-            acc, sess = native.plugin.begin_session(native_session_id=sid,
-                store=HttpStore(args.store_url), chain=chain if mode == "http_store_anvil" else None,
-                provider_addr=chain.w3.eth.accounts[1], party=chain.w3.eth.accounts[2], payout_wei=1)
+            if mode == "http_store_anvil_receipts":   # the user's keeper, in process, on the user's machine
+                os.environ["AA_RECEIPT_DIR"] = str(keeper_dir)
+            try:
+                acc, sess = native.plugin.begin_session(native_session_id=sid,
+                    store=HttpStore(args.store_url), chain=chain if mode.startswith("http_store_anvil") else None,
+                    provider_addr=chain.w3.eth.accounts[1], party=chain.w3.eth.accounts[2], payout_wei=1)
+            finally:
+                os.environ.pop("AA_RECEIPT_DIR", None)
         setup_seconds = time.perf_counter() - setup_start
         latency = []
         cpu_start = time.process_time()
@@ -245,6 +251,12 @@ def runtime(args, chain, services):
                 assert len(stored) == args.actions * 4, (len(stored), args.actions)
                 assert all(not verdict.violated for verdict in acc.self_check(sess.records).values())
                 assert trace_hash([ActionRecord.from_dict(r) for r in stored]) == summary["trace_hash"]
+                if mode == "http_store_anvil_receipts":
+                    from aa_commons.receipts import chain_hash
+                    kept = json.loads((keeper_dir / f"{sess.session_id.lower()}.json").read_text())
+                    assert kept["record_count"] == len(stored), (kept["record_count"], len(stored))
+                    assert kept["chain_hash"] == chain_hash(stored, sess.session_id, len(stored))
+                    assert sess.receipt_status()["pending"] == 0
                 if not (args.output / "native-seed-records.json").exists():
                     dump(args.output / "native-seed-records.json", stored)
             stored_bytes = 0
@@ -263,7 +275,8 @@ def runtime(args, chain, services):
                    "stored_payload_bytes": stored_bytes, "database_allocated_bytes": (args.output / "trace-store.sqlite").stat().st_size if (args.output / "trace-store.sqlite").exists() else 0,
                    "effects_sha256": hashlib.sha256("".join(effects).encode()).hexdigest(),
                    "effect_bytes": args.actions * len(content.encode()), "session_id": sess.session_id if sess else None,
-                   "transactions": events, "summary": summary}
+                   "transactions": events, "summary": summary,
+                   "receipt_timings": [list(t) for t in sess.receipt_timings] if sess else []}
             with open(args.output / "runtime-raw.jsonl", "a") as out:
                 out.write(json.dumps(row) + "\n")
             return row
@@ -286,6 +299,10 @@ def runtime(args, chain, services):
                 "client_action_cpu_seconds", "client_total_cpu_seconds", "store_cpu_seconds", "anvil_cpu_seconds", "stored_payload_bytes")}
             summary[mode]["pooled_action_latency_seconds"] = stats([t for r in subset for t in r["action_latencies_seconds"]])
             summary[mode]["checkpoint_counts"] = stats([sum(e["method"] == "checkpoint_trace" for e in r["transactions"]) for r in subset])
+            timings = [t for r in subset for t in r["receipt_timings"]]
+            if timings:
+                summary[mode]["receipt_sign_seconds"] = stats([t[1] for t in timings])
+                summary[mode]["receipt_deliver_seconds"] = stats([t[2] for t in timings])
         baseline = {r["repetition"]: r for r in rows if r["mode"] == "capture_off"}
         summary["paired_differences_vs_capture_off"] = {mode: {
             key: paired_bootstrap([r[key] - baseline[r["repetition"]][key] for r in rows if r["mode"] == mode], args.seed)
@@ -427,7 +444,7 @@ def main():
         "store_authentication": {"enabled": True, "token_source": token_origin,
                                  "transport": "STORE_TOKEN environment; Bearer HTTP header", "token_archived": False},
         "mode": "smoke" if args.smoke else "formal", "seed": args.seed,
-        "paired_repetitions": args.repetitions, "warmups": 3, "writes_per_session": args.actions,
+        "paired_repetitions": args.repetitions, "warmups": 4, "writes_per_session": args.actions,
         "payload_bytes": 1024, "module_origins": C.verify_package_origins(),
         "timing_scope": "native write loop plus session finalization; setup, model, human wait, and post-run validation excluded",
         "network": "loopback Anvil only; chain 31337", "status": "started",
