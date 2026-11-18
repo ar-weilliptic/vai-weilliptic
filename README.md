@@ -48,7 +48,7 @@ Requirements: Python 3.11 or later, Foundry, and an Anthropic API key for the de
 
 ```sh
 python -m venv .venv
-.venv/bin/pip install -e packages/commons -e packages/sdk -e packages/verifier anthropic fastapi pydantic "uvicorn[standard]"
+.venv/bin/pip install -e packages/commons -e packages/sdk -e packages/verifier anthropic fastapi pydantic "uvicorn[standard]" pytest
 cd contracts && forge install foundry-rs/forge-std --no-git && forge build && forge test && cd ..
 .venv/bin/python -m pytest -q packages
 ```
