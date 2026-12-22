@@ -1,6 +1,6 @@
 # What the verifier can check
 
-This experiment extends [VAI](https://arxiv.org/abs/2610.18230v2) at [upstream revision 285d13ba81ecc3bb4b15190c5b0852190651b6e1](https://github.com/ChengHua926/vai-artifact/tree/285d13ba81ecc3bb4b15190c5b0852190651b6e1). The checkout's `main` points there. All behavior changes live in this opt-in integration. [WADK revision 28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4](https://github.com/weilliptic-public/wadk/tree/28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4) supplies both Python SDKs, version 0.1.2. The [public onboarding example](https://github.com/weilliptic-public/wadk/tree/28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4/adk/python/examples/multi-framework/onboarding-agent) maps the product names to the SDK.
+This experiment extends [VAI](https://arxiv.org/abs/2610.18230v2) at [upstream revision 285d13ba81ecc3bb4b15190c5b0852190651b6e1](https://github.com/ChengHua926/vai-artifact/tree/285d13ba81ecc3bb4b15190c5b0852190651b6e1). The `upstream-baseline` branch points there. All behavior changes live in this opt-in integration. [WADK revision 28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4](https://github.com/weilliptic-public/wadk/tree/28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4) supplies both Python SDKs, version 0.1.2. The [public onboarding example](https://github.com/weilliptic-public/wadk/tree/28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4/adk/python/examples/multi-framework/onboarding-agent) maps the product names to the SDK.
 
 ## One workflow, four claims
 

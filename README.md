@@ -1,6 +1,12 @@
-# VAI: verifiable agent insurance
+# Verifiable Agent Insurance with Weilliptic
 
-**Local extension** · [Verify a delegated write with Autos, Writ and WeilStream](integrations/weilliptic/README.md). The offline experiment compares the original harness with signed logs and a simulated ordered stream. The upstream instructions follow.
+What can a verifier check when one agent delegates a write to another? This Python prototype extends [ChengHua926/vai-artifact](https://github.com/ChengHua926/vai-artifact) with Autos, Writ and WeilStream. It runs seven scenarios against four evidence sources using the original VAI verifier and escrow contract.
+
+**[Run the offline demo and compare the results](integrations/weilliptic/README.md)** or read the [design and trust assumptions](integrations/weilliptic/DESIGN.md). The demo exercises real SDK calls with simulated registry, permission and stream services. Live WeilChain behavior remains unverified.
+
+The `main` branch includes the extension. The [upstream-baseline branch](https://github.com/ar-weilliptic/vai-weilliptic/tree/upstream-baseline) preserves the original VAI project at `285d13ba`. The original project instructions follow.
+
+## Upstream VAI project
 
 Implementation for the paper "Holding Agents Accountable with Verifiable Agent Insurance" (under review).
 

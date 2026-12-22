@@ -4,22 +4,24 @@ In this local experiment, signed observations from the worker and tool expose a 
 
 ## Run locally
 
-From the checkout root, use the prepared environment or follow the setup below. The demo runs offline with synthetic data, ephemeral keys, a Python dictionary and an in-memory EVM. No API key, RPC endpoint, LLM or real funds are needed.
+The demo runs offline with synthetic data, ephemeral keys, a Python dictionary and an in-memory EVM. No API key, RPC endpoint, LLM or real funds are needed. For a fresh checkout, run these commands once with Python 3.12, Git and network access.
 
 ```sh
-.venv/bin/python -m integrations.weilliptic.demo --json _sandbox/report.json
-.venv/bin/python -m pytest -q integrations/weilliptic
-```
-
-For a fresh checkout, run these once with Python 3.12, Git and network access, then run the commands above.
-
-```sh
+git clone https://github.com/ar-weilliptic/vai-weilliptic.git
+cd vai-weilliptic
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r integrations/weilliptic/requirements.txt
 .venv/bin/python -m integrations.weilliptic.build_escrow
 ```
 
 The builder downloads and checks solc 0.8.24 on macOS (Rosetta on Apple Silicon) or x86-64 Linux. Use `--solc /path/to/solc` for a preinstalled compiler. Linux needs C build tools and Python, OpenSSL and libcurl development headers for the wallet.
+
+From the checkout root, run the demo and tests offline.
+
+```sh
+.venv/bin/python -m integrations.weilliptic.demo --json _sandbox/report.json
+.venv/bin/python -m pytest -q integrations/weilliptic
+```
 
 ## Read the results
 
@@ -39,4 +41,4 @@ Run a single case with `--case hidden-retry`. In the JSON, compare the four expo
 
 In `late-handoff`, the planner signed first but its publication was delayed until after the worker published. The violation concerns the logging obligation. It says nothing about an unauthorized effect. In `outside`, Writ permits the service call while VAI's separate workspace promise forbids the target.
 
-See [design, source pins and trust assumptions](DESIGN.md) for the exact controls, tested SDK calls and limits. The [upstream baseline](../../README.md) remains available on `main`.
+See [design, source pins and trust assumptions](DESIGN.md) for the exact controls, tested SDK calls and limits. The original VAI project remains available on [upstream-baseline](https://github.com/ar-weilliptic/vai-weilliptic/tree/upstream-baseline).
