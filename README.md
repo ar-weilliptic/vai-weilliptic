@@ -1,5 +1,7 @@
 # VAI: verifiable agent insurance
 
+**Local extension** · [Verify a delegated write with Autos, Writ and WeilStream](integrations/weilliptic/README.md). The offline experiment compares the original harness with signed logs and a simulated ordered stream. The upstream instructions follow.
+
 Implementation for the paper "Holding Agents Accountable with Verifiable Agent Insurance" (under review).
 
 An agent provider registers promises, with a reserve, in an escrow contract. An SDK in the agent harness records each tool call and permission decision in the provider's store, commits hashes of the records on chain, and signs a checkpoint of the session's records for the user before and after each tool call. A user who finds a violation files a claim, with the newest signed checkpoint they hold. The provider sends the claimed session's records to an independent verifier, which checks them against the on-chain hashes, evaluates the promise, and submits a verdict that the contract settles.

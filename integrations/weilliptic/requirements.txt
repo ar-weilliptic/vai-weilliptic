@@ -1,0 +1,9 @@
+# Run from the checkout root with Python 3.12. Constraints capture the tested resolution.
+-c constraints.txt
+-e ./packages/commons
+-e ./packages/sdk
+-e ./packages/verifier
+weil-wallet @ git+https://github.com/weilliptic-public/wadk.git@28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4#subdirectory=adk/python/weil_wallet
+weil-ai @ git+https://github.com/weilliptic-public/wadk.git@28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4#subdirectory=adk/python/weil_ai
+eth-tester[py-evm]
+pytest
