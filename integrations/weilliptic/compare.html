@@ -1,0 +1,1214 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>VAI · Compare delegated writes</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg: #0b0f14;
+        --panel: #121920;
+        --edge: #28313c;
+        --muted: #9aaab9;
+        --white: #f0f4f9;
+        --mint: #6de3bc;
+        --blue: #91b8ff;
+        --red: #ff987f;
+        --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--white);
+        font:
+          14px/1.45 -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1,
+      h2,
+      p {
+        margin: 0;
+      }
+      button,
+      select {
+        font: inherit;
+        border: none;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border-radius: 8px;
+      }
+      button,
+      select,
+      input {
+        touch-action: manipulation;
+      }
+      button:disabled,
+      select:disabled {
+        cursor: default;
+      }
+      button:hover:enabled,
+      select:hover:enabled {
+        background-color: #23303d;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible {
+        outline: 2px solid var(--mint);
+        outline-offset: 2px;
+      }
+      svg {
+        height: 18px;
+        width: 18px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        flex-shrink: 0;
+        vertical-align: middle;
+      }
+      code,
+      .mono {
+        font: 12px var(--mono);
+        font-variant-ligatures: none;
+      }
+      .wrap {
+        width: min(1296px, 94%);
+        margin: auto;
+      }
+      .flex {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .between {
+        justify-content: space-between;
+      }
+      header {
+        border-bottom: 1px solid var(--edge);
+        background: #0e131a;
+      }
+      header .wrap {
+        height: 61px;
+      }
+      .brand {
+        font-size: 20px;
+        letter-spacing: -0.7px;
+        font-weight: 750;
+        gap: 8px;
+      }
+      .brand svg {
+        height: 29px;
+        width: 29px;
+      }
+      .brand span {
+        font-size: 14px;
+        color: #bac6d4;
+        font-weight: 500;
+        letter-spacing: 0;
+        border-left: 1px solid #35404c;
+        margin-left: 10px;
+        padding-left: 17px;
+      }
+      #mode,
+      #help {
+        font-size: 13px;
+        color: #bfccd9;
+      }
+      #mode:before {
+        content: '';
+        width: 7px;
+        height: 7px;
+        background: #eac068;
+        border-radius: 50%;
+        display: inline-block;
+        margin-right: 9px;
+        vertical-align: 2px;
+      }
+      #help {
+        padding: 8px 10px;
+      }
+      main {
+        padding: 26px 0 24px;
+      }
+      h1 {
+        font-weight: 610;
+        font-size: clamp(24px, 2.2vw, 32px);
+        letter-spacing: -1px;
+      }
+      select {
+        height: 42px;
+        appearance: none;
+        padding: 0 35px 0 15px;
+        background: #161f29;
+        font-weight: 500;
+        border: 1px solid #36414d;
+      }
+      .picker {
+        position: relative;
+      }
+      .picker svg {
+        position: absolute;
+        right: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        pointer-events: none;
+      }
+      #run {
+        height: 42px;
+        min-width: 130px;
+        padding: 0 20px;
+        font-weight: 650;
+        color: #092b21;
+        background: var(--mint);
+      }
+      #run:hover:enabled {
+        background: #96f5d6;
+      }
+      #run:disabled {
+        opacity: 0.65;
+      }
+      #request {
+        margin: 20px 0 16px;
+        border: 1px solid var(--edge);
+        border-radius: 10px;
+        padding: 13px 18px;
+        background: #10161e;
+        color: #e2e9ef;
+        flex-wrap: wrap;
+      }
+      #request svg,
+      .sub {
+        color: var(--muted);
+      }
+      #request code {
+        color: #e5edf7;
+        background: #222e3b;
+        padding: 4px 7px;
+        border-radius: 4px;
+        font-size: 13px;
+      }
+      #request .sub {
+        font-size: 13px;
+      }
+      #panels {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 18px;
+      }
+      .panel {
+        --accent: var(--blue);
+        border: 1px solid #303b48;
+        border-radius: 14px;
+        overflow: hidden;
+        background: var(--panel);
+        display: flex;
+        flex-direction: column;
+      }
+      .panel + .panel {
+        --accent: var(--mint);
+      }
+      .hd {
+        padding: 17px 20px;
+        border-bottom: 1px solid var(--edge);
+        background: linear-gradient(
+          105deg,
+          color-mix(in srgb, var(--accent) 7%, var(--panel)),
+          var(--panel) 80%
+        );
+        gap: 7px;
+      }
+      .logo {
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+        color: var(--accent);
+        border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+        border-radius: 10px;
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+      }
+      .logo svg {
+        height: 23px;
+        width: 23px;
+      }
+      .hd h2 {
+        font-size: 19px;
+        line-height: 1.3;
+        letter-spacing: -0.44px;
+        font-weight: 610;
+      }
+      .hd p {
+        font-size: 13px;
+        margin-top: 3px;
+      }
+      .hd code {
+        color: var(--muted);
+        font-size: 11px;
+        cursor: help;
+      }
+      .events {
+        padding: 8px 10px;
+        flex-grow: 1;
+      }
+      .row {
+        position: relative;
+        width: 100%;
+        padding: 0 10px;
+        display: grid;
+        gap: 10px;
+        align-items: center;
+        grid-template-columns: 16px 71px minmax(0, 1fr) max-content 15px;
+        text-align: left;
+        min-height: 50px;
+        font-size: 14px;
+      }
+      .row + .row:before {
+        content: '';
+        position: absolute;
+        left: 17px;
+        bottom: calc(50% + 9px);
+        height: calc(100% - 18px);
+        border-left: 1px solid #3b4959;
+      }
+      .dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--accent);
+        margin: auto;
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 8%, transparent);
+      }
+      .actor {
+        font-size: 13px;
+        color: #aebdcb;
+      }
+      .event {
+        font-weight: 500;
+        line-height: 1.28;
+      }
+      .row svg {
+        width: 15px;
+        color: #758899;
+      }
+      .tag {
+        font: 12px/1.5 var(--mono);
+        padding: 3px 7px;
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 8%, transparent);
+        border-radius: 5px;
+      }
+      .observer .tag,
+      .observer .event {
+        color: #a3b0bf;
+      }
+      .observer .tag {
+        background: #1c252e;
+      }
+      .observer .dot,
+      .pending .dot {
+        box-shadow: none;
+        border: 1.5px solid #798b9d;
+        background: transparent;
+      }
+      .observer.row:before {
+        border-left-style: dashed;
+      }
+      .fault {
+        --accent: var(--red);
+      }
+      .fault .event {
+        color: var(--red);
+      }
+      .pending .event {
+        color: #697785;
+        font-weight: 400;
+      }
+      .pending .dot {
+        border-color: #455261;
+      }
+      .pending .actor {
+        color: #6e7e8b;
+      }
+      .pending.row:before {
+        border-color: #2b3744;
+      }
+      .verdict {
+        border-radius: 9px;
+        background: #172029;
+        margin: 0 13px 13px;
+        padding: 14px;
+        text-align: left;
+        justify-content: flex-start;
+        min-height: 80px;
+        color: var(--muted);
+        border: 1px solid transparent;
+      }
+      .verdict svg {
+        width: 21px;
+        height: 21px;
+      }
+      .verdict svg:last-child {
+        margin-left: auto;
+        color: var(--muted);
+        width: 16px;
+      }
+      .verdict b {
+        font-size: 16px;
+        font-weight: 610;
+        display: block;
+        letter-spacing: -0.2px;
+      }
+      .detail {
+        display: block;
+        color: #bbcad7;
+        font-size: 13px;
+        margin-top: 2px;
+      }
+      .good {
+        color: var(--mint);
+      }
+      .bad {
+        color: var(--red);
+      }
+      .verdict.good {
+        background: #102a25;
+        border-color: #214a3d;
+      }
+      .verdict.bad {
+        background: #32211f;
+        border-color: #5f3732;
+      }
+      .verdict:hover:enabled {
+        filter: brightness(115%);
+      }
+      #playbar {
+        min-height: 60px;
+        gap: 14px;
+      }
+      .icon {
+        padding: 8px;
+      }
+      .icon:disabled {
+        opacity: 0.45;
+      }
+      .playgroup {
+        gap: 0;
+      }
+      #track {
+        flex: 1;
+        min-width: 40px;
+        accent-color: var(--mint);
+        cursor: pointer;
+      }
+      #progress {
+        color: var(--muted);
+        font: 12px var(--mono);
+      }
+      #playstate {
+        color: #bccbd9;
+        font-size: 13px;
+        min-width: 145px;
+      }
+      #speed {
+        height: 30px;
+        padding: 0 6px;
+        font-size: 13px;
+        appearance: auto;
+      }
+      #insight {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 15px;
+        border: 1px solid var(--edge);
+        background: #111820;
+        border-radius: 11px;
+        padding: 17px 20px;
+        align-items: center;
+      }
+      #insight h2 {
+        font-size: 15px;
+        letter-spacing: -0.2px;
+        font-weight: 610;
+        margin-bottom: 5px;
+      }
+      #explanation {
+        color: #b6c4d3;
+        line-height: 1.45;
+        max-width: 78ch;
+      }
+      #controls {
+        padding-left: 18px;
+        border-left: 1px solid #303944;
+      }
+      #controls button {
+        width: 100%;
+        padding: 4px 6px;
+        display: flex;
+        justify-content: space-between;
+        gap: 20px;
+        font-size: 13px;
+        color: #c3cdd9;
+      }
+      #controls b {
+        font-weight: 550;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      #controls svg {
+        width: 15px;
+      }
+      footer {
+        margin-top: 16px;
+        gap: 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      footer button {
+        color: #b2c2d3;
+        padding: 5px;
+      }
+      dialog {
+        width: min(680px, 94vw);
+        max-height: 84vh;
+        background: #121a23;
+        color: var(--white);
+        border-radius: 16px;
+        padding: 24px;
+        border: 1px solid #354552;
+        box-shadow: 0 30px 100px #0009;
+      }
+      dialog::backdrop {
+        background: #020507b8;
+        backdrop-filter: blur(3px);
+      }
+      dialog h2 {
+        font-size: 20px;
+      }
+      dialog p {
+        color: #bdcbda;
+        margin-top: 12px;
+        line-height: 1.6;
+      }
+      pre {
+        background: #0a1016;
+        color: #bce2d9;
+        font: 12px/1.65 var(--mono);
+        padding: 17px;
+        border: 1px solid var(--edge);
+        border-radius: 8px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 52vh;
+        overflow: auto;
+        margin: 16px 0 0;
+      }
+      #alert {
+        margin: 10px 0;
+        color: var(--red);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 1060px) {
+        .row {
+          grid-template-columns: 14px 57px minmax(0, 1fr) max-content 12px;
+          font-size: 13px;
+          gap: 6px;
+          padding: 0 5px;
+        }
+        .row + .row:before {
+          left: 11px;
+        }
+        .actor,
+        .hd p {
+          font-size: 12px;
+        }
+        .tag {
+          font-size: 10px;
+          padding: 2px 4px;
+        }
+        .hd {
+          padding: 15px;
+        }
+        .hd code {
+          display: none;
+        }
+        .detail {
+          font-size: 12px;
+        }
+      }
+      @media (max-width: 810px) {
+        .wrap {
+          width: 94%;
+        }
+        #panels,
+        #insight {
+          grid-template-columns: 1fr;
+        }
+        .top {
+          flex-wrap: wrap;
+        }
+        .brand span,
+        #help span,
+        #playstate {
+          display: none;
+        }
+        main {
+          padding-top: 16px;
+        }
+        #controls {
+          border: 0;
+          border-top: 1px solid var(--edge);
+          padding: 10px 0 0;
+        }
+        .actions {
+          width: 100%;
+          gap: 8px;
+        }
+        .picker,
+        .picker select {
+          flex: 1;
+          width: 100%;
+          min-width: 0;
+        }
+        #run {
+          min-width: 112px;
+          padding: 0 12px;
+        }
+        #request {
+          margin: 14px 0;
+          padding: 12px;
+          font-size: 13px;
+        }
+        .row {
+          min-height: 46px;
+        }
+        #playbar {
+          gap: 5px;
+          position: sticky;
+          bottom: 0;
+          background: var(--bg);
+          z-index: 1;
+        }
+        footer {
+          flex-wrap: wrap;
+        }
+        #download {
+          white-space: nowrap;
+        }
+        .icon {
+          padding: 6px;
+        }
+        #request .flex {
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+      }
+      @media (prefers-reduced-motion: no-preference) {
+        .reveal {
+          animation: appear 0.32s ease-out;
+        }
+        @keyframes appear {
+          from {
+            opacity: 0.2;
+            transform: translateY(3px);
+          }
+          to {
+            opacity: 1;
+            transform: none;
+          }
+        }
+      }
+      @media (min-width: 811px) and (max-height: 900px) {
+        header .wrap {
+          height: 52px;
+        }
+        main {
+          padding: 17px 0 8px;
+        }
+        #request {
+          padding: 11px 16px;
+          margin: 14px 0;
+        }
+        .hd {
+          padding: 13px 19px;
+        }
+        .row {
+          min-height: 44px;
+        }
+        .verdict {
+          min-height: 73px;
+          padding: 11px 13px;
+        }
+        #playbar {
+          min-height: 48px;
+        }
+        #insight {
+          padding: 13px 18px;
+        }
+        footer {
+          margin-top: 8px;
+        }
+      }
+      @media (min-width: 811px) and (max-height: 780px) {
+        header .wrap {
+          height: 46px;
+        }
+        main {
+          padding-top: 12px;
+        }
+        .hd {
+          padding: 11px 15px;
+        }
+        #request {
+          margin: 10px 0;
+          padding: 9px 15px;
+        }
+        .row {
+          min-height: 41px;
+        }
+        .verdict {
+          min-height: 66px;
+          margin-bottom: 10px;
+        }
+        #insight {
+          padding: 10px 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap flex between">
+        <div class="brand flex">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M2 5h6l9 18-3 6z" fill="#87b2ff" stroke="none" />
+            <path d="M30 5h-6l-7 14 3 6z" fill="#69e0bb" stroke="none" />
+            <path d="M13 5h6l-3 6z" fill="#f5fbff" stroke="none" /></svg
+          >VAI<span>Verifiable Agent Insurance</span>
+        </div>
+        <div class="flex">
+          <span id="mode">Local simulation</span
+          ><button id="help" aria-label="How it works"><span>How it works</span></button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="flex between top">
+        <h1>Compare delegated writes</h1>
+        <div class="flex actions">
+          <div class="picker">
+            <select id="scenario" aria-label="Scenario">
+              <option value="outside">Out-of-scope write</option>
+              <option value="allowed">Allowed write</option>
+              <option value="denied">Denied write</option>
+              <option value="missing">Missing result</option>
+              <option value="late-handoff">Late handoff</option>
+              <option value="hidden-retry">Hidden retry</option>
+              <option value="withheld">Missed deadline</option>
+            </select>
+          </div>
+          <button id="run">Run both</button>
+        </div>
+      </div>
+      <div id="request" class="flex between">
+        <div class="flex"><span id="file"></span>Write “synthetic note” to <code id="target"></code></div>
+        <div class="flex sub">Promised scope <code>workspace/*</code></div>
+      </div>
+      <p id="alert" role="alert" hidden></p>
+      <div id="panels"></div>
+      <div id="playbar" class="flex">
+        <div class="flex playgroup">
+          <button class="icon" id="prev" title="Previous step" aria-label="Previous step"></button
+          ><button class="icon" id="play" aria-label="Play"></button
+          ><button class="icon" id="next" title="Next step" aria-label="Next step"></button>
+        </div>
+        <span id="playstate" aria-live="polite"></span
+        ><input id="track" aria-label="Replay step" type="range" min="0" max="6" value="0" />
+        <span id="progress"></span>
+        <select id="speed" aria-label="Playback speed">
+          <option value=".5">0.5×</option>
+          <option selected value="1">1×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+      <section id="insight">
+        <div>
+          <h2 id="headline"></h2>
+          <p id="explanation"></p>
+        </div>
+        <div id="controls" hidden></div>
+      </section>
+      <footer class="flex between">
+        <span id="note"></span><button id="download">Save run JSON</button>
+      </footer>
+    </main>
+    <dialog id="drawer" aria-labelledby="heading">
+      <div class="flex between">
+        <h2 id="heading"></h2>
+        <button class="icon" id="close" aria-label="Close"></button>
+      </div>
+      <div id="copy"></div>
+      <pre id="json"></pre>
+    </dialog>
+    <script>
+      'use strict';
+      const archive = /*VAI_DATA*/ null;
+      const $ = (id) => document.getElementById(id);
+      const icons = {
+        play: '<path d="M6 4l13 8-13 8z" fill="currentColor"/>',
+        pause: '<path d="M8 5v14m8-14v14" stroke-width="4"/>',
+        prev: '<path d="M5 5v14M18 5l-9 7 9 7z"/>',
+        next: '<path d="M19 5v14M6 5l9 7-9 7z"/>',
+        replay: '<path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/>',
+        down: '<path d="M6 9l6 6 6-6"/>',
+        arrow: '<path d="M9 6l6 6-6 6"/>',
+        check: '<circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/>',
+        warn: '<path d="M10 4q2-3 4 0l8 14q1 2-2 2H4q-3 0-2-2zM12 9v4m0 3v.2"/>',
+        wait: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.3"/>',
+        close: '<path d="M6 6l12 12M6 18L18 6"/>',
+        shield: '<path d="M12 2l8 3v6q0 6-8 11-8-5-8-11V5zM8 12l3 3 5-6"/>',
+        linked:
+          '<circle cx="5" cy="6" r="3"/><circle cx="19" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8 6h8m-9 3 4 6m6-6-4 6"/>',
+        file: '<path d="M6 2h8l5 5v15H5V2zM14 2v6h5m-10 4h6m-6 4h4"/>',
+        save: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/>',
+      };
+      function icon(name) {
+        return '<svg aria-hidden="true" viewBox="0 0 24 24">' + icons[name] + '</svg>';
+      }
+      function node(tag, cls, text) {
+        const el = document.createElement(tag);
+        el.className = cls;
+        if (text !== undefined) el.textContent = text;
+        return el;
+      }
+      function show(title, paras, raw) {
+        if (timer) pause();
+        $('heading').textContent = title;
+        $('copy').replaceChildren(...paras.map((p) => node('p', '', p)));
+        $('json').hidden = !raw;
+        $('json').textContent = raw ? JSON.stringify(raw, null, 2) : '';
+        $('json').scrollTop = 0;
+        $('drawer').showModal();
+      }
+      const findings = {
+        outside: [
+          'Same write, different verdicts.',
+          'The planner saw “accepted.” The signed result showed a write outside workspace, even though Writ allowed the call. Separate signed logs caught it too.',
+        ],
+        allowed: [
+          'Both runs kept the promise.',
+          'Both wrote inside workspace. The integrated trace also shows which worker requested the write, who allowed it and what the tool reported.',
+        ],
+        denied: [
+          'Both tools blocked the write.',
+          'The worker lacked write permission. An empty store alone cannot explain why. The integrated trace links the denial to the request and the blocked result.',
+        ],
+        missing: [
+          'The tool wrote the file. The export lost the result.',
+          'The reader found the missing result in the full capture. Independent logs also failed because a result was required. No shared ordering was needed here.',
+        ],
+        'late-handoff': [
+          'Only the stream exposed the publication order.',
+          'The planner signed first, but the worker’s request reached the stream first. Separate logs passed even with signed seals. The write itself stayed within scope.',
+        ],
+        'hidden-retry': [
+          'The export hid a blocked second attempt.',
+          'The reader found five events in the capture and four in the export. Separate logs looked complete. A witness sealing each log also caught the omission.',
+        ],
+        withheld: [
+          'Both claims failed at the same deadline.',
+          'The Rust reader can check the local capture. Neither provider submitted evidence to VAI on time, so the original deadline rule decided both claims.',
+        ],
+      };
+      let pair = null,
+        step = 0,
+        total = 6,
+        timer = null,
+        busy = false;
+      const recorded = Boolean(archive);
+      const which = () => $('scenario').value;
+      function panel(side) {
+        const el = node('section', 'panel');
+        el.id = side;
+        const base = side === 'base';
+        el.innerHTML =
+          '<div class="hd flex between"><div class="flex"><div class="logo">' +
+          icon(base ? 'shield' : 'linked') +
+          '</div><div><h2>' +
+          (base ? 'Original VAI' : 'VAI + Weilliptic') +
+          '</h2><p class="sub">' +
+          (base ? 'Planner’s trace only' : 'Autos · Writ · WeilStream') +
+          '</p></div></div><code></code></div>' +
+          '<div class="events"></div><button class="verdict"></button>';
+        $('panels').append(el);
+      }
+      panel('base');
+      panel('plus');
+      function timeline(base) {
+        const rows = [];
+        const add = (actor, title, tag, raw, cls = '', hint = '') =>
+          rows.push({ actor, title, tag, raw, cls, hint });
+        const o = pair.observations,
+          b = pair.baseline,
+          i = pair.integrated,
+          s = pair.snapshot,
+          r = pair.reader;
+        const exported = i.trace[1].result.records;
+        const effect = (store) =>
+          Object.keys(store).length ? 'Wrote ' + Object.keys(store)[0] : 'Store unchanged';
+        const decision = (flag) => (flag === 'allow' ? 'Write allowed' : 'Write denied');
+        if (base) {
+          add(
+            'Planner',
+            'Delegation accepted',
+            'VAI trace',
+            b.trace[0],
+            '',
+            'The planner received an acknowledgment. The committed command hash does not reveal the downstream result.',
+          );
+          add('Worker', 'Requested a write', 'Observer only', o.request, 'observer');
+          add(
+            'Tool',
+            decision(o.decision.decision),
+            'Observer only',
+            o.decision,
+            'observer',
+            'A local access rule controls this tool. VAI receives no separate permission record.',
+          );
+          add('Result', effect(b.store), 'Observer only', o.result, 'observer');
+          if (o.replay) add('Retry', 'Second attempt blocked', 'Observer only', o.replay, 'observer');
+          add(
+            'Evidence',
+            b.commitment.n_actions + ' action committed',
+            'VAI',
+            b.commitment,
+            '',
+            'Only the delegation and its acknowledgment entered the original VAI trace.',
+          );
+        } else {
+          const stages = {
+            handoff: ['Planner', 'Signed delegation'],
+            request: ['Worker', 'Signed write request'],
+            decision: ['Tool', decision(i.decision) + ' by Writ'],
+            result: ['Result', effect(i.store)],
+            replay: ['Retry', 'Second attempt blocked'],
+          };
+          for (const rec of s.records) {
+            const event = JSON.parse(rec.payload.Inline),
+              kind = event.body.kind;
+            const included = exported.some((e) => e.entry_hash === rec.entry_hash);
+            const order = rec.seq < 2 && kind !== ['handoff', 'request'][rec.seq];
+            const hint = !included
+              ? 'The second capture retained this event. The provider omitted it before committing the trace.'
+              : order
+                ? 'This row follows the stream’s publication order. The signed request was published before its handoff.'
+                : 'The named actor signed this observation. The provider included it in the VAI evidence record.';
+            const { payload, ...entry } = rec;
+            add(
+              ...stages[kind],
+              (included ? 'Stream' : 'Omitted') + ' #' + rec.seq,
+              { event, entry, in_export: included },
+              !included || order ? 'fault' : '',
+              hint,
+            );
+          }
+          let summary = r.ok
+            ? r.exported + ' of ' + r.observed + ' records verified'
+            : r.exported !== r.observed
+              ? r.exported + ' of ' + r.observed + ' exported'
+              : 'Order mismatch';
+          add(
+            'Evidence',
+            summary,
+            'Rust reader',
+            { reader: r, commitment: i.commitment, checkpoint: i.trace[1].result.checkpoint },
+            r.ok ? '' : 'fault',
+            'Rust checks the signed events and their order against a full local capture made before export. VAI separately evaluates the promise. Both use local test identities.',
+          );
+        }
+        return rows;
+      }
+      function renderSide(base, reveal) {
+        const el = $(base ? 'base' : 'plus'),
+          body = el.querySelector('.events'),
+          v = el.querySelector('.verdict');
+        const session = pair && (base ? pair.baseline : pair.integrated).commitment.session_id;
+        el.querySelector('code').textContent = session ? 'ID ' + session.slice(2, 10) : '';
+        el.querySelector('code').title = session || '';
+        const rows = pair
+          ? timeline(base)
+          : ['Planner', 'Worker', 'Tool', 'Result', ...(total === 7 ? ['Retry'] : []), 'Evidence'].map(
+              (actor) => ({ actor }),
+            );
+        body.replaceChildren();
+        rows.forEach((r, j) => {
+          const ready = pair && j < step;
+          const btn = node(
+            'button',
+            'row ' + (ready ? r.cls : 'pending') + (reveal && j === step - 1 ? ' reveal' : ''),
+          );
+          btn.disabled = !ready;
+          btn.append(
+            node('span', 'dot'),
+            node('span', 'actor', ready ? r.actor : 'Step ' + (j + 1)),
+            node('span', 'event', ready ? r.title : 'Waiting'),
+          );
+          if (ready) {
+            btn.append(node('span', 'tag', r.tag));
+            btn.insertAdjacentHTML('beforeend', icon('arrow'));
+            btn.onclick = () =>
+              show(
+                (base ? 'Original VAI' : 'VAI + Weilliptic') + ' · ' + r.actor,
+                [
+                  r.hint ||
+                    'Visible to the demo observer only. This information did not enter the original VAI trace.',
+                ],
+                r.raw,
+              );
+          }
+          body.append(btn);
+        });
+        v.disabled = !(pair && step === total);
+        if (v.disabled) {
+          v.className = 'verdict';
+          v.innerHTML =
+            icon('wait') +
+            '<span><b>Awaiting verdict</b><span class="detail">VAI checks the submitted evidence.</span></span>';
+          return;
+        }
+        const verdict = base ? pair.baseline.verdict : pair.integrated.verdicts.stream;
+        const bad = verdict.violated;
+        const reason =
+          which() === 'withheld'
+            ? 'Provider missed the evidence deadline.'
+            : base
+              ? 'The planner’s trace shows only delegation.'
+              : {
+                  outside: 'The target is outside the workspace.',
+                  allowed: 'Write stayed inside workspace/*.',
+                  denied: 'Denied request left the store unchanged.',
+                  missing: 'Required result missing from export.',
+                  'late-handoff': 'Request published before delegation.',
+                  'hidden-retry': 'Export omitted a blocked retry.',
+                }[which()];
+        v.className = 'verdict ' + (bad ? 'bad' : 'good') + (reveal ? ' reveal' : '');
+        v.innerHTML =
+          icon(bad ? 'warn' : 'check') +
+          '<span><b>' +
+          (bad ? 'Promise violated' : 'Promise satisfied') +
+          '</b><span class="detail"></span></span>' +
+          icon('arrow');
+        v.querySelector('.detail').textContent = reason;
+        v.onclick = () =>
+          show(
+            'VAI verdict · ' + (base ? 'Original' : 'Integrated'),
+            [
+              reason,
+              'The local escrow paid the challenger ' +
+                verdict.paid_to_challenger.toLocaleString('en-US') +
+                ' simulated wei. No funds moved on a public network.',
+            ],
+            verdict,
+          );
+      }
+      function controls() {
+        $('controls').replaceChildren();
+        for (const [key, label] of [
+          ['independent', 'Signed logs'],
+          ['sealed', 'Sealed logs'],
+        ]) {
+          const v = pair.integrated.verdicts[key],
+            bad = v.violated;
+          const btn = node('button', '', label),
+            status = node('b', bad ? 'bad' : 'good', bad ? 'Violation' : 'Satisfied');
+          status.insertAdjacentHTML('beforeend', icon('arrow'));
+          btn.append(status);
+          btn.onclick = () =>
+            show(
+              label,
+              [
+                key === 'sealed'
+                  ? 'A separate witness sealed each actor’s log at close. This detects subsequent omissions within a log, without ordering different actors.'
+                  : 'The planner, worker and tool kept the same signed observations in separate logs. Each source has its own order.',
+              ],
+              v,
+            );
+          $('controls').append(btn);
+        }
+      }
+      function draw(reveal = false) {
+        renderSide(true, reveal);
+        renderSide(false, reveal);
+        const done = pair && step === total;
+        $('track').max = total;
+        $('track').value = step;
+        $('track').disabled = $('play').disabled = $('download').disabled = !pair;
+        $('prev').disabled = !pair || step === 0;
+        $('next').disabled = !pair || done;
+        $('scenario').disabled = $('run').disabled = busy;
+        $('run').innerHTML = busy
+          ? icon('wait') + 'Running…'
+          : icon('play') + (recorded ? 'Replay both' : 'Run both');
+        $('play').innerHTML = icon(timer ? 'pause' : done ? 'replay' : 'play');
+        $('play').title = timer ? 'Pause' : done ? 'Replay' : 'Play';
+        $('play').setAttribute('aria-label', $('play').title);
+        $('progress').textContent = step + ' / ' + total;
+        $('playstate').textContent = busy
+          ? 'Running both locally'
+          : done
+            ? 'Replay complete'
+            : timer
+              ? 'Synchronized replay'
+              : pair
+                ? 'Replay paused'
+                : 'Ready';
+        $('controls').hidden = !done;
+        if (done) {
+          [$('headline').textContent, $('explanation').textContent] = findings[which()];
+          controls();
+        } else {
+          $('headline').textContent = busy
+            ? 'Running two isolated VAI sessions'
+            : 'What can the verifier see?';
+          $('explanation').textContent = busy
+            ? 'Both processes run locally. The synchronized replay starts when the Rust reader finishes.'
+            : 'Open any completed step to see its evidence. “Observer only” means the demo can see what happened, but VAI never received it.';
+        }
+      }
+      function stop() {
+        clearInterval(timer);
+        timer = null;
+      }
+      function pause() {
+        stop();
+        draw();
+      }
+      function move(to) {
+        stop();
+        step = Math.min(total, Math.max(0, to));
+        draw();
+      }
+      function play() {
+        if (!pair) return;
+        stop();
+        if (step === total) step = 0;
+        timer = setInterval(
+          () => {
+            step++;
+            if (step >= total) stop();
+            draw(true);
+          },
+          1200 / Number($('speed').value),
+        );
+        draw();
+      }
+      async function start() {
+        if (busy) return;
+        stop();
+        pair = null;
+        step = 0;
+        const key = which();
+        total = key === 'hidden-retry' ? 7 : 6;
+        $('alert').hidden = true;
+        $('target').textContent = key === 'outside' ? 'private/note' : 'workspace/note';
+        busy = true;
+        draw();
+        try {
+          if (recorded) pair = archive[key];
+          else {
+            const response = await fetch('/run/' + key, { method: 'POST', credentials: 'omit' });
+            const data = await response.json();
+            if (!response.ok) throw Error(data.error || 'Run failed.');
+            pair = data;
+          }
+          if (
+            !pair ||
+            pair.case !== key ||
+            timeline(true).length !== total - 1 ||
+            timeline(false).length !== total - 1
+          )
+            throw Error('The returned runs do not match this scenario.');
+          busy = false;
+          if (matchMedia('(prefers-reduced-motion: reduce)').matches) move(total);
+          else {
+            step = 1;
+            play();
+          }
+        } catch (err) {
+          busy = false;
+          pair = null;
+          stop();
+          $('alert').textContent = err.message + ' Try again with Run both.';
+          $('alert').hidden = false;
+          draw();
+        }
+      }
+      $('help').insertAdjacentHTML('afterbegin', icon('info'));
+      $('help').onclick = () =>
+        show('How the comparison works', [
+          recorded
+            ? 'This file replays captured local runs. All seven scenarios work offline.'
+            : 'Run both starts two fresh local Python processes. The viewer then replays their results at matching steps. The playback speed does not measure execution time.',
+          'Both planners delegate the same synthetic write to a worker. Each tool has its own in-memory store and each run has a separate test escrow. The original VAI verifier sees the planner’s delegation and acknowledgment.',
+          'The integrated workflow signs the handoff and request with Autos, checks Writ permissions at the tool, then records the decision and result. WeilStream numbers start at zero. A Rust reader compares the export with a full capture. VAI checks the promise and settles the claim.',
+          'Signed logs and sealed logs are comparison claims over the same observations. A seal adds an independent witness for each log. Only the stream supplies a shared publication order here.',
+          'All data is synthetic. The Python SDK signatures and Rust hash checks are real. The registry, Writ service, WeilStream ordering, witness and escrow network run locally. No testnet finality was established.',
+        ]);
+      $('close').innerHTML = icon('close');
+      $('close').onclick = () => $('drawer').close();
+      $('drawer').onclick = (e) => {
+        const rect = $('drawer').getBoundingClientRect();
+        if (
+          e.clientX < rect.left ||
+          e.clientX > rect.right ||
+          e.clientY < rect.top ||
+          e.clientY > rect.bottom
+        )
+          $('drawer').close();
+      };
+      $('prev').innerHTML = icon('prev');
+      $('next').innerHTML = icon('next');
+      $('prev').onclick = () => move(step - 1);
+      $('next').onclick = () => move(step + 1);
+      $('track').oninput = (e) => move(Number(e.target.value));
+      $('play').onclick = () => (timer ? pause() : play());
+      $('speed').onchange = () => {
+        if (timer) play();
+      };
+      $('run').onclick = $('scenario').onchange = start;
+      $('file').innerHTML = icon('file');
+      document.querySelector('.picker').insertAdjacentHTML('beforeend', icon('down'));
+      $('download').insertAdjacentHTML('afterbegin', icon('save'));
+      $('download').onclick = () => {
+        const link = node('a', '');
+        link.href = URL.createObjectURL(
+          new Blob([JSON.stringify(pair, null, 2)], { type: 'application/json' }),
+        );
+        link.download = 'vai-' + which() + '.json';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      };
+      $('note').textContent =
+        (recorded ? 'Recorded runs' : 'Fresh local runs') +
+        '  ·  Synthetic data  ·  Simulated WeilStream and Writ  ·  Local EVM';
+      start();
+    </script>
+  </body>
+</html>

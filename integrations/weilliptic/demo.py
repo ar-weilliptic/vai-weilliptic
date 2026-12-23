@@ -13,11 +13,19 @@ from .settlement import LocalVAI
 from .workflow import collect
 from .writ import Writ
 
-CASES = ("allowed", "denied", "outside", "missing", "late-handoff", "hidden-retry", "withheld")
+CASES = (
+    "allowed",
+    "denied",
+    "outside",
+    "missing",
+    "late-handoff",
+    "hidden-retry",
+    "withheld",
+)
 BASE = "action_within_declared_scope"
 
 
-def run(cases=CASES):
+def run(cases=CASES, *, snapshot=None):
     install()
     wallets = {role: new_wallet() for role in ROLES}
     pins = {role: wallet.get_address() for role, wallet in wallets.items()}
@@ -41,6 +49,7 @@ def run(cases=CASES):
                 omit_last=case in ("missing", "hidden-retry"),
                 delay_handoff=case == "late-handoff",
                 retry=case == "hidden-retry",
+                snapshot=snapshot,
             )
             commitment = session.end()
             verdicts = {
@@ -56,7 +65,9 @@ def run(cases=CASES):
             yield {
                 "environment": "Local PyEVM with simulated registry, Writ applet, stream and witness",
                 "case": case,
-                "decision": session.records[1].result["logs"]["tool"][0]["body"]["data"]["decision"],
+                "decision": session.records[1].result["logs"]["tool"][0]["body"]["data"][
+                    "decision"
+                ],
                 "store": store,
                 "verdicts": verdicts,
                 "commitment": commitment,
@@ -69,12 +80,22 @@ def run(cases=CASES):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", choices=CASES, help="default: run all scenarios")
-    parser.add_argument("--json", type=Path, help="save synthetic evidence and verdicts for inspection")
+    parser.add_argument(
+        "--json", type=Path, help="save synthetic evidence and verdicts for inspection"
+    )
+    parser.add_argument("--snapshot", type=Path, help="save the full local stream for one --case")
     args = parser.parse_args()
+    if args.snapshot and (
+        not args.case or (args.json and args.json.resolve() == args.snapshot.resolve())
+    ):
+        parser.error("--snapshot requires one --case and a separate output path")
+    snapshot = {} if args.snapshot else None
     print("Offline • VAI on PyEVM • simulated registry, Writ applet, stream and witness")
-    print(f"{'Case':15}{'Writ':8}{'Store key':18}{'VAI':12}{'Independent':14}{'Sealed logs':14}Stream")
+    print(
+        f"{'Case':15}{'Writ':8}{'Store key':18}{'VAI':12}{'Independent':14}{'Sealed logs':14}Stream"
+    )
     results = []
-    for row in run([args.case] if args.case else CASES):
+    for row in run([args.case] if args.case else CASES, snapshot=snapshot):
         results.append(row)
         statuses = ["violation" if v["violated"] else "satisfied" for v in row["verdicts"].values()]
         key = next(iter(row["store"]), "unchanged")
@@ -85,6 +106,8 @@ def main():
         )
         if reason := row["verdicts"]["stream"]["reason"]:
             print(f"  {reason}")
+    if args.snapshot:
+        args.snapshot.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
     if args.json:
         args.json.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
 

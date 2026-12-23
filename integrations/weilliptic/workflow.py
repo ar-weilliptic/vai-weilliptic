@@ -10,6 +10,7 @@ from weil_wallet.wallet import Wallet
 
 from .identity import sign
 from .protocol import check_call, check_grant, decision_for, topic_for
+from .stream import _CONTRACT as SIMULATED_PUBLISHER
 from .stream import LocalStream
 from .writ import Writ, WritUnavailable
 
@@ -128,6 +129,7 @@ def collect(
     delay_handoff=False,
     omit_last=False,
     retry=False,
+    snapshot=None,
 ) -> dict:
     """One fresh store and stream per session. Return actual store state as test ground truth."""
     sid = session.session_id
@@ -153,12 +155,30 @@ def collect(
         # Replay the exact signed request beyond A's harness. The tool blocks
         # it and independently reports the attempt to both collectors.
         asyncio.run(
-            tool.write(sid, job, recorder.logs["planner"][0], recorder.logs["worker"][0], recorder)
+            tool.write(
+                sid,
+                job,
+                recorder.logs["planner"][0],
+                recorder.logs["worker"][0],
+                recorder,
+            )
         )
 
     # A separate local witness reads the publisher, once at session close.
     # The provider exporting records cannot supply its own replacement head.
     stream = recorder.stream
+    if snapshot is not None:
+        # A second read path, before the provider can truncate its export.
+        # This observer never contributes records to the VAI trace.
+        snapshot.update(
+            {
+                "contract": SIMULATED_PUBLISHER,
+                "topic": stream.topic,
+                "count": len(stream.records),
+                "head": stream.head,
+                "records": deepcopy(stream.records),
+            }
+        )
     checkpoint = sign(
         wallets["witness"],
         "close",

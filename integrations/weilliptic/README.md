@@ -16,7 +16,29 @@ python3.12 -m venv .venv
 
 The builder downloads and checks solc 0.8.24 on macOS (Rosetta on Apple Silicon) or x86-64 Linux. Use `--solc /path/to/solc` for a preinstalled compiler. Linux needs C build tools and Python, OpenSSL and libcurl development headers for the wallet.
 
-From the checkout root, run the demo and tests offline.
+## Compare two runs
+
+After the Python setup above, install a current stable Rust toolchain and a native build toolchain including CMake. Run this from the checkout root. The first build fetches the [pinned Rust WADK](reader/Cargo.toml) and locked dependencies. On macOS, double-clicking the command file also works.
+
+```sh
+./Run-VAI-Comparison.command
+```
+
+**Run both** starts two Python processes in parallel on separate local EVMs. The viewer replays their completed results in sync. Time on the slider represents presentation steps. Click any completed row for the underlying record and either verdict for local settlement. Close the server with Ctrl+C.
+
+- **Original VAI** uses the upstream SDK, AAP-2, verifier and escrow with a deterministic planner, worker and tool. No WADK is loaded. Only the delegation enters VAI. “Observer only” rows let the viewer see the worker and tool outside the planner’s trace.
+- **VAI + Weilliptic** runs the same task with signed observations and the opt-in evidence promise. Rust rechecks the export against a separate local stream capture. The Python verifier still decides the claim. The two log controls use the integrated run’s identical observations.
+- Start with **Out-of-scope write**, then **Late handoff** and **Hidden retry**. The latter two separate the value of a shared order from the value of a witness.
+
+For a portable offline HTML replay of all seven pairs, use the export command. It embeds synthetic observations, public keys, signatures and local receipts. It contains no signing keys. The [reader guide](reader/README.md) explains how to recheck a downloaded run. See [testnet requirements](reader/TESTNET.md) before attempting a live read.
+
+```sh
+./Run-VAI-Comparison.command --export _sandbox/VAI-comparison.html
+```
+
+## Run in a terminal
+
+The original Python-only demo and tests also work without Rust. Tests that call Rust require a built debug binary in the Cargo target directory.
 
 ```sh
 .venv/bin/python -m integrations.weilliptic.demo --json _sandbox/report.json

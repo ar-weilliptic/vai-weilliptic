@@ -1,8 +1,10 @@
 # Verifiable Agent Insurance with Weilliptic
 
-What can a verifier check when one agent delegates a write to another? This Python prototype extends [ChengHua926/vai-artifact](https://github.com/ChengHua926/vai-artifact) with Autos, Writ and WeilStream. It runs seven scenarios against four evidence sources using the original VAI verifier and escrow contract.
+What can a verifier check when one agent delegates a write to another? This Python workflow and Rust evidence reader extend [ChengHua926/vai-artifact](https://github.com/ChengHua926/vai-artifact) with Autos, Writ and WeilStream. The demo runs seven scenarios against four evidence sources using the original VAI verifier and escrow contract.
 
-**[Run the offline demo and compare the results](integrations/weilliptic/README.md)** or read the [design and trust assumptions](integrations/weilliptic/DESIGN.md). The demo exercises real SDK calls with simulated registry, permission and stream services. Live WeilChain behavior remains unverified.
+[Watch the 63-second walkthrough](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-walkthrough.mp4) or [download the interactive replay](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-comparison.zip). Unzip the file and open `VAI-comparison.html` in a browser to explore all seven recorded scenarios offline. Start with **Late handoff** to see which evidence reveals the order of publication.
+
+**[Run both versions side by side](integrations/weilliptic/README.md#compare-two-runs)**, [check the evidence in Rust](integrations/weilliptic/reader/README.md) or read the [design and trust assumptions](integrations/weilliptic/DESIGN.md). The demo exercises real SDK calls with simulated registry, permission and stream services. Live WeilChain behavior remains unverified.
 
 The `main` branch includes the extension. The [upstream-baseline branch](https://github.com/ar-weilliptic/vai-weilliptic/tree/upstream-baseline) preserves the original VAI project at `285d13ba`. The original project instructions follow.
 

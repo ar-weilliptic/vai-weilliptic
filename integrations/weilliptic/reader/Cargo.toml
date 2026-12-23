@@ -1,0 +1,21 @@
+[package]
+name = "vai-reader"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+hex = "0.4"
+serde_json = "1"
+k256 = { version = "0.13", features = ["ecdsa"] }
+sha2 = "0.10"
+sha3 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+weilstream_core = { git = "https://github.com/weilliptic-public/wadk", rev = "28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4" }
+weilstream-sdk = { git = "https://github.com/weilliptic-public/wadk", rev = "28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4" }
+weil-wallet = { git = "https://github.com/weilliptic-public/wadk", rev = "28d8b34c5df7c6ea1fc0a5e9906972a53f3a5ac4" }
+base32 = "0.5.1"
+uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.13", features = ["json", "multipart", "rustls"] }
+flate2 = "1"
