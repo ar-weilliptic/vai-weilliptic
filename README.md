@@ -2,7 +2,19 @@
 
 What can a verifier check when one agent delegates a write to another? This Python workflow and Rust evidence reader extend [ChengHua926/vai-artifact](https://github.com/ChengHua926/vai-artifact) with Autos, Writ and WeilStream. The demo runs seven scenarios against four evidence sources using the original VAI verifier and escrow contract.
 
-[Watch the 63-second walkthrough](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-walkthrough.mp4) or [download the interactive replay](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-comparison.zip). Unzip the file and open `VAI-comparison.html` in a browser to explore all seven recorded scenarios offline. Start with **Late handoff** to see which evidence reveals the order of publication.
+[Download the narrated walkthrough (2 min 18 sec)](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-walkthrough.mp4) or [download the interactive replay](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-comparison.zip). The MP4 includes AI narration, chapter markers and optional English captions. For the interactive replay, unzip the archive and open `VAI-comparison.html` in a browser.
+
+Each chapter introduces the test, then compares original VAI on the left with VAI + Weilliptic on the right.
+
+| Start | Question |
+| --- | --- |
+| 0:14 | Can the verifier confirm an allowed write? |
+| 0:29 | Can it catch a write outside the workspace? |
+| 0:49 | Why was a write blocked? |
+| 1:02 | What happens when the tool result is missing? |
+| 1:16 | Which event reached the stream first? |
+| 1:31 | Can a provider hide a blocked retry? |
+| 1:54 | What if the provider misses the evidence deadline? |
 
 **[Run both versions side by side](integrations/weilliptic/README.md#compare-two-runs)**, [check the evidence in Rust](integrations/weilliptic/reader/README.md) or read the [design and trust assumptions](integrations/weilliptic/DESIGN.md). The demo exercises real SDK calls with simulated registry, permission and stream services. Live WeilChain behavior remains unverified.
 
