@@ -2,6 +2,14 @@
 
 What can a verifier check when one agent delegates a write to another? This Python workflow and Rust evidence reader extend [ChengHua926/vai-artifact](https://github.com/ChengHua926/vai-artifact) with Autos, Writ and WeilStream. The demo runs seven scenarios against four evidence sources using the original VAI verifier and escrow contract.
 
+## Where the verdict changes
+
+[Watch the complete walkthrough (7:41)](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-complete.mp4) · [Watch just the extra copy (1:57)](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-extra-copy.mp4) · [Replay the recorded sessions offline](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-recorded-runs.zip)
+
+A worker writes an extra file outside the approved folder. The original VAI version sees the permitted handoff. An additional promise checks signed results from the file tool and identifies the extra copy. The same scope rule catches it with a complete independent tool log. The signed closing record also exposes an omission before commitment.
+
+The full video follows five-terminal executions with a visual replay of the same 14 claims across seven cases. Four outcomes change in the simulated-service tests. [Inspect the results, limitations and rerun commands](integrations/weilliptic/RECORDINGS.md).
+
 ## Five-terminal recording
 
 [Watch the narrated runs (2 min 29 sec)](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-five-terminals.mp4) or [inspect the terminal output and reproduce both runs](integrations/weilliptic/FIVE_TERMINALS.md). The unchanged standalone VAI file demo runs first. Two five-terminal executions then use direct file commands in place of chat. Both settle the same two claims on local Anvil. With Weilliptic SDK signing, Rust verifies nine signatures and rejects an edited copy. These runs use local keys and omit Writ and WeilStream.
