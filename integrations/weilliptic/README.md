@@ -2,6 +2,8 @@
 
 In this local experiment, signed observations from the worker and tool expose a write that the planner's harness misses. A witness catches an omitted retry in either storage design. **Only the shared stream in this comparison establishes publication order across actors.** Ordering is simulated. No live WeilChain guarantee was tested.
 
+For a different experiment with real files, HTTP services and local Anvil settlement, see the [five-terminal recording and reproduction guide](FIVE_TERMINALS.md).
+
 ## Run locally
 
 The demo runs offline with synthetic data, ephemeral keys, a Python dictionary and an in-memory EVM. No API key, RPC endpoint, LLM or real funds are needed. For a fresh checkout, run these commands once with Python 3.12, Git and network access.

@@ -1,5 +1,6 @@
 mod evidence;
 mod live;
+mod receipts;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
@@ -7,8 +8,10 @@ use std::io::{self, Read};
 use std::process::ExitCode;
 
 const HELP: &str = "vai-reader report FILE|- [--snapshot FILE] [--anchor FILE]
+vai-reader receipts FILE|-
 vai-reader testnet HTTPS_ORIGIN PUBLISHER TOPIC [REPORT [--anchor FILE]]
-Report mode reads local simulation evidence. Testnet mode sends unsigned view queries.
+Report mode reads local simulation evidence. Receipts checks signed file tool calls offline.
+Testnet mode sends unsigned view queries.
 Exit 0 = consistent, 1 = evidence mismatch, 2 = input or transport error.";
 
 fn load(path: &str) -> Result<Value> {
@@ -67,6 +70,11 @@ fn audit(
 }
 
 fn run(args: &[String]) -> Result<Value> {
+    if let [cmd, path] = args
+        && cmd == "receipts"
+    {
+        return Ok(receipts::check(&load(path)?));
+    }
     let (args, anchor) = match args {
         [rest @ .., flag, path] if flag == "--anchor" => (rest, Some(load(path)?)),
         _ => (args, None),

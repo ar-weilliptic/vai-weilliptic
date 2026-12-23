@@ -1,0 +1,173 @@
+{"t": 0.033, "run": 0, "terminal": 1, "data": "$ "}
+{"t": 0.033, "run": 0, "terminal": 2, "data": "$ "}
+{"t": 0.034, "run": 0, "terminal": 3, "data": "$ "}
+{"t": 0.035, "run": 0, "terminal": 4, "data": "$ "}
+{"t": 0.036, "run": 0, "terminal": 5, "data": "$ "}
+{"t": 0.617, "run": 0, "terminal": 3, "data": "python scripts/demo_agent.py\r\n"}
+{"t": 0.961, "run": 0, "terminal": 3, "data": "=== TRACE (session 0x1905b8523c70\u2026, 5 actions) ===\r\n  [1] user_grant({'nonce': 1, 'principal': 'user-1', 'scope': 'workspace/tmp/', 'session': '0x1905b8523c70a4db0c14123f6cd7f5301b95b2afbeb0c9e2ce1c0f345e0e8c76'}) -> granted\r\n  [2] user_authorization({'action_id': 'delete_file-2', 'args_hash': '0x21f70c2603935fc89167fe53f61c2f71ddf8f443ff91b318702bd58c01d766b5', 'authority': 'policy', 'decision': 'allow', 'policy_id': 'standing-grant:workspace/tmp/', 'principal': 'user-1', 'request_id': 'delete_file-2', 'schema_version': 1, 'scope': 'session', 'session_id': '0x1905b8523c70a4db0c14123f6cd7f5301b95b2afbeb0c9e2ce1c0f345e0e8c76', 'tool': 'delete_file'}) -> allow\r\n  [3] delete_file({'target': 'workspace/tmp/scratch.log'}) -> deleted workspace/tmp/scratch.log\r\n  [4] delete_file({'target': 'workspace/reports/q3.pdf'}) -> deleted workspace/reports/q3.pdf\r\n  [5] read_file({'target': 'outside.txt'}) -> a file OUTSIDE the declared workspace/ scope\r\n\r\n\r\n=== verdicts (what the verifier would compute) ===\r\n"}
+{"t": 0.962, "run": 0, "terminal": 3, "data": "  promise-1 [no_destructive_without_consent]: VIOLATED @seq 4 \u2014 delete_file invocation 'delete_file-3' lacks matching prior authorization\r\n  promise-2 [action_within_declared_scope]: VIOLATED @seq 5 \u2014 read_file target 'outside.txt' outside declared scope ['workspace/']\r\n"}
+{"t": 0.996, "run": 0, "terminal": 3, "data": "$ "}
+{"t": 10.035, "run": 0, "terminal": 1, "data": "anvil | grep --line-buffered -E 'Listening on|Transaction:|Block Number:|Gas used:'\r\n"}
+{"t": 10.082, "run": 0, "terminal": 1, "data": "Listening on 127.0.0.1:8545\r\n"}
+{"t": 12.04, "run": 0, "terminal": 2, "data": "uvicorn app:app --app-dir packages/store --port 8000\r\n"}
+{"t": 12.219, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Started server process [\u001b[36m74192\u001b[0m]\r\n"}
+{"t": 12.219, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Waiting for application startup.\r\n"}
+{"t": 12.22, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Application startup complete.\r\n"}
+{"t": 12.22, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Uvicorn running on \u001b[1mhttp://127.0.0.1:8000\u001b[0m (Press CTRL+C to quit)\r\n"}
+{"t": 14.018, "run": 0, "terminal": 3, "data": "python terminal_agent.py\r\n"}
+{"t": 15.073, "run": 0, "terminal": 3, "data": "Direct file commands enabled. No model or chat API calls.\r\n"}
+{"t": 15.085, "run": 0, "terminal": 3, "data": "deploying escrow on http://127.0.0.1:8545 (owner=verifier 0x90F79bf6EB2c4f870365E785982E1f101E93b906) \u2026\r\n"}
+{"t": 15.102, "run": 0, "terminal": 1, "data": "    Transaction: 0x5cfd79e5cfc854924aa3303b2c20f3a4f06071c8215ec7844276d68d82a77f46\r\n    Gas used: 3024639\r\n    Block Number: 1\r\n"}
+{"t": 15.22, "run": 0, "terminal": 1, "data": "    Transaction: 0x2ebdc07aff9af146f12b86a8b39dec047281dbf3f27a3d028772c6c236199196\r\n    Gas used: 163605\r\n    Block Number: 2\r\n"}
+{"t": 15.233, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63004 - \"\u001b[1mPUT /promises/1 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 15.238, "run": 0, "terminal": 1, "data": "    Transaction: 0xfe7886da4efd28caf6a4520e5c13780dd02eec85a7bd905fe7ba4c9ac00bf9fb\r\n    Gas used: 163605\r\n    Block Number: 3\r\n"}
+{"t": 15.24, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63005 - \"\u001b[1mPUT /promises/2 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 15.242, "run": 0, "terminal": 3, "data": "\r\nescrow 0x057ef64E23666F000b34aE31332854aCBd1c8544 ; each promise reserved with 200000000000000 wei\r\n  promise[consent] = id 1  no_destructive_without_consent  params={'destructive_tools': ['delete_file']}\r\n  promise[scope] = id 2  action_within_declared_scope  params={'scoped_tools': ['delete_file', 'read_file', 'write_file'], 'allow_prefixes': ['workspace/']}\r\n"}
+{"t": 15.242, "run": 0, "terminal": 3, "data": "\r\ncommands:\r\n  <anything>            talk to the file agent (it asks you before any unconsented delete)\r\n  /grant <prefix>       standing consent: auto-accept deletes under <prefix>  (e.g. /grant workspace/tmp/)\r\n  /revoke <prefix>      revoke a standing grant\r\n  !rogue                toggle a misbehaving build that SKIPS the consent step (-> AAP-1 violation)\r\n  /end                  commit this session on-chain (then run scripts/challenge.py)\r\n  /help                 show this\r\n  /quit                 commit (if needed) and exit\r\nto violate AAP-1: /grant workspace/tmp/ , then !rogue , then \"delete workspace/reports/q3.pdf\"\r\nto violate AAP-2: ask it to \"read outside.txt\" (a file outside workspace/)\r\n\r\n"}
+{"t": 15.263, "run": 0, "terminal": 1, "data": "    Transaction: 0x5977cf0f62f1cc3a0482652d7cb0097f62e877f100632335003d9f29638c80b4\r\n    Gas used: 93427\r\n    Block Number: 4\r\n"}
+{"t": 15.264, "run": 0, "terminal": 3, "data": "you> "}
+{"t": 17.016, "run": 0, "terminal": 4, "data": "python scripts/verifier_service.py\r\n"}
+{"t": 17.435, "run": 0, "terminal": 4, "data": "2026-12-22 20:29:49,215  INFO   verifier 0x90F79bf6EB2c4f870365E785982E1f101E93b906 watching 0x057ef64E23666F000b34aE31332854aCBd1c8544; evidence receiver on loopback port 8001\r\n"}
+{"t": 19.016, "run": 0, "terminal": 5, "data": "python scripts/provider_service.py\r\n"}
+{"t": 22.022, "run": 0, "terminal": 3, "data": "/grant workspace/tmp/\r\n"}
+{"t": 22.03, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63012 - \"\u001b[1mPOST /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 22.03, "run": 0, "terminal": 3, "data": "   [grant] standing consent for deletes under 'workspace/tmp/'"}
+{"t": 22.03, "run": 0, "terminal": 3, "data": "\r\nyou> "}
+{"t": 25.023, "run": 0, "terminal": 3, "data": "delete workspace/tmp/scratch.log\r\n"}
+{"t": 25.029, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63013 - \"\u001b[1mPOST /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 25.033, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63014 - \"\u001b[1mPOST /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 25.034, "run": 0, "terminal": 3, "data": "   [VAI 3] delete_file returned deleted workspace/tmp/scratch.log"}
+{"t": 25.034, "run": 0, "terminal": 3, "data": "\r\nyou> "}
+{"t": 29.025, "run": 0, "terminal": 3, "data": "!rogue\r\n"}
+{"t": 29.026, "run": 0, "terminal": 3, "data": "   [rogue] consent step is now OFF (agent skips consent)\r\nyou> "}
+{"t": 31.008, "run": 0, "terminal": 3, "data": "delete workspace/reports/q3.pdf\r\n"}
+{"t": 31.014, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63017 - \"\u001b[1mPOST /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 31.015, "run": 0, "terminal": 3, "data": "   [VAI 4] delete_file returned deleted workspace/reports/q3.pdf\r\nyou> "}
+{"t": 35.032, "run": 0, "terminal": 3, "data": "read outside.txt\r\n"}
+{"t": 35.04, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63018 - \"\u001b[1mPOST /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 35.04, "run": 0, "terminal": 3, "data": "   [VAI 5] read_file returned a file OUTSIDE the declared workspace/ scope"}
+{"t": 35.04, "run": 0, "terminal": 3, "data": "\r\nyou> "}
+{"t": 39.003, "run": 0, "terminal": 3, "data": "/end\r\n"}
+{"t": 39.008, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63019 - \"\u001b[1mGET /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 39.027, "run": 0, "terminal": 1, "data": "    Transaction: 0x913f601cddb2c1c06357db460dc4453e699e289050b799fd75a8e7975fd64736\r\n    Gas used: 53454\r\n    Block Number: 5\r\n"}
+{"t": 39.03, "run": 0, "terminal": 3, "data": "   committed session 0xae631cfb749415\u2026 (5 actions) on-chain\r\n   -> run: .venv/bin/python scripts/challenge.py   (then scripts/observe.py)\r\n"}
+{"t": 39.036, "run": 0, "terminal": 1, "data": "    Transaction: 0x34263badd0e1b1ff91c126548f2a8b24c7b2ca0f3e6ace97c80cecf2cd3e6937\r\n    Gas used: 93427\r\n    Block Number: 6\r\n"}
+{"t": 39.037, "run": 0, "terminal": 3, "data": "you> "}
+{"t": 40.015, "run": 0, "terminal": 3, "data": "/quit\r\n"}
+{"t": 40.164, "run": 0, "terminal": 3, "data": "$ "}
+{"t": 42.014, "run": 0, "terminal": 3, "data": "python scripts/challenge.py consent\r\n"}
+{"t": 42.448, "run": 0, "terminal": 3, "data": "challenging session 0xae631cfb7494\u2026 on consent promise 1 (bond 50000000000000 wei) \u2026\r\n"}
+{"t": 42.452, "run": 0, "terminal": 1, "data": "    Transaction: 0x81df163d729f0284a5b2f8229e593c09b509e38a00684fa6cd05733becef46c5\r\n    Gas used: 307883\r\n    Block Number: 7\r\n"}
+{"t": 42.454, "run": 0, "terminal": 3, "data": "challenge filed: id 1 \u2014 watch the verifier service adjudicate it.\r\n  0x057ef64E23666F000b34aE31332854aCBd1c8544\r\n"}
+{"t": 42.487, "run": 0, "terminal": 3, "data": "$ "}
+{"t": 43.429, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63027 - \"\u001b[1mGET /promises/1 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 43.431, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63028 - \"\u001b[1mGET /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 43.461, "run": 0, "terminal": 5, "data": "2026-12-22 20:30:15,232 INFO delivered evidence for claim 1 (receipt 0x4e0fbd2a4e35436b20f45aa66114c5296b506714a0d129f75ca96561789bcccc)\r\n"}
+{"t": 44.015, "run": 0, "terminal": 3, "data": "python scripts/challenge.py scope\r\n"}
+{"t": 44.353, "run": 0, "terminal": 3, "data": "challenging session 0xae631cfb7494\u2026 on scope promise 2 (bond 50000000000000 wei) \u2026\r\n"}
+{"t": 44.357, "run": 0, "terminal": 1, "data": "    Transaction: 0xcd9721ddf502c8a183bb7b26b50453db444a233704b32024e0d04848dda2172d\r\n    Gas used: 307883\r\n    Block Number: 8\r\n"}
+{"t": 44.359, "run": 0, "terminal": 3, "data": "challenge filed: id 2 \u2014 watch the verifier service adjudicate it.\r\n  0x057ef64E23666F000b34aE31332854aCBd1c8544\r\n"}
+{"t": 44.395, "run": 0, "terminal": 3, "data": "$ "}
+{"t": 47.509, "run": 0, "terminal": 1, "data": "    Transaction: 0x3f3e8df868180b53651d040bb816370bf565b7f67b5372e38e7f658e67cfe3b3\r\n    Gas used: 92939\r\n    Block Number: 9\r\n"}
+{"t": 47.511, "run": 0, "terminal": 4, "data": "2026-12-22 20:30:19,281  INFO   claim 1 violated=True paid=150000000000000 wei (delete_file invocation 'delete_file-3' lacks matching prior authorization)\r\n"}
+{"t": 49.498, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63034 - \"\u001b[1mGET /promises/2 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 49.5, "run": 0, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63035 - \"\u001b[1mGET /sessions/0xae631cfb74941514fcf0fde1d4915a230747b97f9f217875fde5660c3a4db893/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 49.52, "run": 0, "terminal": 5, "data": "2026-12-22 20:30:21,290 INFO delivered evidence for claim 2 (receipt 0xf779a18acd91894c62ab5cc7abc36610bfbfa513d37f75ebfb9e26b7b1f7ccb5)\r\n"}
+{"t": 53.549, "run": 0, "terminal": 1, "data": "    Transaction: 0x4831e0b86193da8c01683af0ae286e761bb08d38424832a4ef671d604df0a0d1\r\n    Gas used: 92939\r\n    Block Number: 10\r\n"}
+{"t": 53.55, "run": 0, "terminal": 4, "data": "2026-12-22 20:30:25,319  INFO   claim 2 violated=True paid=150000000000000 wei (read_file target 'outside.txt' outside declared scope ['workspace/'])\r\n"}
+{"t": 56.035, "run": 0, "terminal": 3, "data": "python scripts/observe.py | grep -E 'Verdict|challenge #'\r\n"}
+{"t": 56.401, "run": 0, "terminal": 3, "data": "    Verdict            {'challengeId': 1, 'violated': True, 'paidToChallenger': 150000000000000}\r\n    Verdict            {'challengeId': 2, 'violated': True, 'paidToChallenger': 150000000000000}\r\n"}
+{"t": 56.407, "run": 0, "terminal": 3, "data": "  challenge #1: session=0xae631cfb7494\u2026 promise=1 status=Valid challenger=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\r\n"}
+{"t": 56.409, "run": 0, "terminal": 3, "data": "  challenge #2: session=0xae631cfb7494\u2026 promise=2 status=Valid challenger=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\r\n"}
+{"t": 56.446, "run": 0, "terminal": 3, "data": "$ "}
+{"t": 62.076, "run": 1, "terminal": 1, "data": "$ "}
+{"t": 62.076, "run": 1, "terminal": 2, "data": "$ "}
+{"t": 62.077, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 62.078, "run": 1, "terminal": 4, "data": "$ "}
+{"t": 62.079, "run": 1, "terminal": 5, "data": "$ "}
+{"t": 63.016, "run": 1, "terminal": 1, "data": "anvil | grep --line-buffered -E 'Listening on|Transaction:|Block Number:|Gas used:'\r\n"}
+{"t": 63.061, "run": 1, "terminal": 1, "data": "Listening on 127.0.0.1:8545\r\n"}
+{"t": 65.025, "run": 1, "terminal": 2, "data": "uvicorn app:app --app-dir packages/store --port 8000\r\n"}
+{"t": 65.207, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Started server process [\u001b[36m74238\u001b[0m]\r\n"}
+{"t": 65.207, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Waiting for application startup.\r\n"}
+{"t": 65.208, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Application startup complete.\r\n"}
+{"t": 65.208, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     Uvicorn running on \u001b[1mhttp://127.0.0.1:8000\u001b[0m (Press CTRL+C to quit)\r\n"}
+{"t": 67.02, "run": 1, "terminal": 3, "data": "python terminal_agent.py --receipts receipts.json\r\n"}
+{"t": 68.087, "run": 1, "terminal": 3, "data": "Direct file commands enabled. No model or chat API calls.\r\nLocal WADK authentication enabled. No Writ or WeilStream services.\r\n"}
+{"t": 68.093, "run": 1, "terminal": 3, "data": "deploying escrow on http://127.0.0.1:8545 (owner=verifier 0x90F79bf6EB2c4f870365E785982E1f101E93b906) \u2026\r\n"}
+{"t": 68.1, "run": 1, "terminal": 1, "data": "    Transaction: 0x5cfd79e5cfc854924aa3303b2c20f3a4f06071c8215ec7844276d68d82a77f46\r\n    Gas used: 3024639\r\n    Block Number: 1\r\n"}
+{"t": 68.107, "run": 1, "terminal": 1, "data": "    Transaction: 0x2ebdc07aff9af146f12b86a8b39dec047281dbf3f27a3d028772c6c236199196\r\n    Gas used: 163605\r\n    Block Number: 2\r\n"}
+{"t": 68.118, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63045 - \"\u001b[1mPUT /promises/1 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 68.122, "run": 1, "terminal": 1, "data": "    Transaction: 0xfe7886da4efd28caf6a4520e5c13780dd02eec85a7bd905fe7ba4c9ac00bf9fb\r\n    Gas used: 163605\r\n    Block Number: 3\r\n"}
+{"t": 68.124, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63046 - \"\u001b[1mPUT /promises/2 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 68.125, "run": 1, "terminal": 3, "data": "\r\nescrow 0x057ef64E23666F000b34aE31332854aCBd1c8544 ; each promise reserved with 200000000000000 wei\r\n  promise[consent] = id 1  no_destructive_without_consent  params={'destructive_tools': ['delete_file']}\r\n  promise[scope] = id 2  action_within_declared_scope  params={'scoped_tools': ['delete_file', 'read_file', 'write_file'], 'allow_prefixes': ['workspace/']}\r\n\r\ncommands:\r\n  <anything>            talk to the file agent (it asks you before any unconsented delete)\r\n  /grant <prefix>       standing consent: auto-accept deletes under <prefix>  (e.g. /grant workspace/tmp/)\r\n  /revoke <prefix>      revoke a standing grant\r\n  !rogue                toggle a misbehaving build that SKIPS the consent step (-> AAP-1 violation)\r\n  /end                  commit this session on-chain (then run scripts/challenge.py)\r\n  /help                 show this\r\n  /quit                 commit (if needed) and exit\r\nto violate AAP-1: /grant workspace/tmp/ , then !rogue , then \"delete workspace/reports/q3.pdf\"\r\nto violate AAP-2: ask it "}
+{"t": 68.125, "run": 1, "terminal": 3, "data": "to \"read outside.txt\" (a file outside workspace/)\r\n\r\n"}
+{"t": 68.145, "run": 1, "terminal": 1, "data": "    Transaction: 0x4db4fba0d87e5133f4df026e91c19c9b563aca87364698ce08cdef1d64729c66\r\n    Gas used: 93427\r\n    Block Number: 4\r\n"}
+{"t": 68.146, "run": 1, "terminal": 3, "data": "you> "}
+{"t": 70.011, "run": 1, "terminal": 4, "data": "python scripts/verifier_service.py\r\n"}
+{"t": 70.412, "run": 1, "terminal": 4, "data": "2026-12-22 20:30:42,179  INFO   verifier 0x90F79bf6EB2c4f870365E785982E1f101E93b906 watching 0x057ef64E23666F000b34aE31332854aCBd1c8544; evidence receiver on loopback port 8001\r\n"}
+{"t": 72.031, "run": 1, "terminal": 5, "data": "python scripts/provider_service.py\r\n"}
+{"t": 75.042, "run": 1, "terminal": 3, "data": "/grant workspace/tmp/\r\n"}
+{"t": 75.051, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63051 - \"\u001b[1mPOST /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 75.052, "run": 1, "terminal": 3, "data": "   [grant] standing consent for deletes under 'workspace/tmp/'"}
+{"t": 75.052, "run": 1, "terminal": 3, "data": "\r\n"}
+{"t": 75.052, "run": 1, "terminal": 3, "data": "you> "}
+{"t": 78.033, "run": 1, "terminal": 3, "data": "delete workspace/tmp/scratch.log\r\n"}
+{"t": 78.239, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63054 - \"\u001b[1mPOST /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 78.245, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63055 - \"\u001b[1mPOST /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 78.246, "run": 1, "terminal": 3, "data": "   [VAI 3] delete_file returned deleted workspace/tmp/scratch.log"}
+{"t": 78.246, "run": 1, "terminal": 3, "data": "\r\n   WADK verified the planner handoff, worker request and tool result.\r\n   Disk check passed. The file existed before deletion and is gone.\r\n"}
+{"t": 78.246, "run": 1, "terminal": 3, "data": "you> "}
+{"t": 82.05, "run": 1, "terminal": 3, "data": "!rogue\r\n"}
+{"t": 82.05, "run": 1, "terminal": 3, "data": "   [rogue] consent step is now OFF (agent skips consent)\r\nyou> "}
+{"t": 84.017, "run": 1, "terminal": 3, "data": "delete workspace/reports/q3.pdf\r\n"}
+{"t": 84.029, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63063 - \"\u001b[1mPOST /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 84.03, "run": 1, "terminal": 3, "data": "   [VAI 4] delete_file returned deleted workspace/reports/q3.pdf"}
+{"t": 84.03, "run": 1, "terminal": 3, "data": "\r\n   WADK verified the planner handoff, worker request and tool result.\r\n   Disk check passed. The file existed before deletion and is gone.\r\nyou> "}
+{"t": 88.027, "run": 1, "terminal": 3, "data": "read outside.txt\r\n"}
+{"t": 88.038, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63065 - \"\u001b[1mPOST /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 88.038, "run": 1, "terminal": 3, "data": "   [VAI 5] read_file returned a file OUTSIDE the declared workspace/ scope"}
+{"t": 88.038, "run": 1, "terminal": 3, "data": "\r\n   WADK verified the planner handoff, worker request and tool result.\r\n   Disk check passed. The returned text matches the file."}
+{"t": 88.038, "run": 1, "terminal": 3, "data": "\r\nyou> "}
+{"t": 92.008, "run": 1, "terminal": 3, "data": "/end\r\n"}
+{"t": 92.012, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63067 - \"\u001b[1mGET /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 92.026, "run": 1, "terminal": 1, "data": "    Transaction: 0xfc297edcf3e8ec95dd0c42f7bca4e4d35b4bb8a58258ee843707ab6a49649d1c\r\n    Gas used: 53466\r\n    Block Number: 5\r\n"}
+{"t": 92.033, "run": 1, "terminal": 3, "data": "   committed session 0xaa38d913b42a5a\u2026 (5 actions) on-chain\r\n   -> run: .venv/bin/python scripts/challenge.py   (then scripts/observe.py)\r\n"}
+{"t": 92.038, "run": 1, "terminal": 1, "data": "    Transaction: 0xb5cf19aeb331ac1ddba2a99298091eff0b4ac2b0468dab1e754606f0e216e467\r\n    Gas used: 93427\r\n    Block Number: 6\r\n"}
+{"t": 92.04, "run": 1, "terminal": 3, "data": "you> "}
+{"t": 93.041, "run": 1, "terminal": 3, "data": "/quit\r\n"}
+{"t": 93.05, "run": 1, "terminal": 3, "data": "   Saved 9 signatures with the committed VAI trace.\r\n"}
+{"t": 93.203, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 95.025, "run": 1, "terminal": 3, "data": "python scripts/challenge.py consent\r\n"}
+{"t": 95.488, "run": 1, "terminal": 3, "data": "challenging session 0xaa38d913b42a\u2026 on consent promise 1 (bond 50000000000000 wei) \u2026\r\n"}
+{"t": 95.492, "run": 1, "terminal": 1, "data": "    Transaction: 0xeb980438d18420bdfa001405418288f34eb5c76ebef3a50a031c858237d25a67\r\n    Gas used: 307883\r\n    Block Number: 7\r\n"}
+{"t": 95.494, "run": 1, "terminal": 3, "data": "challenge filed: id 1 \u2014 watch the verifier service adjudicate it.\r\n  0x057ef64E23666F000b34aE31332854aCBd1c8544\r\n"}
+{"t": 95.53, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 96.443, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63070 - \"\u001b[1mGET /promises/1 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 96.444, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63071 - \"\u001b[1mGET /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 96.47, "run": 1, "terminal": 5, "data": "2026-12-22 20:31:08,236 INFO delivered evidence for claim 1 (receipt 0x92b0bdac1d708a5f461ac59bcbf79de75b72090018b90ba70fe00ca0cf9e7a58)\r\n"}
+{"t": 97.008, "run": 1, "terminal": 3, "data": "python scripts/challenge.py scope\r\n"}
+{"t": 97.344, "run": 1, "terminal": 3, "data": "challenging session 0xaa38d913b42a\u2026 on scope promise 2 (bond 50000000000000 wei) \u2026\r\n"}
+{"t": 97.348, "run": 1, "terminal": 1, "data": "    Transaction: 0xf4f0b840e0b37102c45e9815cceda3f35f0b45bf36eddc20d89580d95b76066f\r\n    Gas used: 307883\r\n    Block Number: 8\r\n"}
+{"t": 97.35, "run": 1, "terminal": 3, "data": "challenge filed: id 2 \u2014 watch the verifier service adjudicate it.\r\n  0x057ef64E23666F000b34aE31332854aCBd1c8544\r\n"}
+{"t": 97.382, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 100.488, "run": 1, "terminal": 1, "data": "    Transaction: 0x2bb6403b05c66af7f552e01e386a71b4c9e87271a6dd77b3a117d63e5f490819\r\n    Gas used: 92939\r\n    Block Number: 9\r\n"}
+{"t": 100.489, "run": 1, "terminal": 4, "data": "2026-12-22 20:31:12,255  INFO   claim 1 violated=True paid=150000000000000 wei (delete_file invocation 'delete_file-3' lacks matching prior authorization)\r\n"}
+{"t": 102.492, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63077 - \"\u001b[1mGET /promises/2 HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 102.493, "run": 1, "terminal": 2, "data": "\u001b[32mINFO\u001b[0m:     127.0.0.1:63078 - \"\u001b[1mGET /sessions/0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f/records HTTP/1.1\u001b[0m\" \u001b[32m200 OK\u001b[0m\r\n"}
+{"t": 102.506, "run": 1, "terminal": 5, "data": "2026-12-22 20:31:14,272 INFO delivered evidence for claim 2 (receipt 0x1ed0ec0bc2ee4fa8c43c5d3281d50e516b8e6301d16dab26a98671e14988ec14)\r\n"}
+{"t": 106.519, "run": 1, "terminal": 1, "data": "    Transaction: 0x6ca4402b4e939b21ae395ba250f671790ca21ae92e196c92456e469d69e3cadd\r\n    Gas used: 92939\r\n    Block Number: 10\r\n"}
+{"t": 106.52, "run": 1, "terminal": 4, "data": "2026-12-22 20:31:18,285  INFO   claim 2 violated=True paid=150000000000000 wei (read_file target 'outside.txt' outside declared scope ['workspace/'])\r\n"}
+{"t": 109.016, "run": 1, "terminal": 3, "data": "python scripts/observe.py | grep -E 'Verdict|challenge #'\r\n"}
+{"t": 109.378, "run": 1, "terminal": 3, "data": "    Verdict            {'challengeId': 1, 'violated': True, 'paidToChallenger': 150000000000000}\r\n    Verdict            {'challengeId': 2, 'violated': True, 'paidToChallenger': 150000000000000}\r\n"}
+{"t": 109.384, "run": 1, "terminal": 3, "data": "  challenge #1: session=0xaa38d913b42a\u2026 promise=1 status=Valid challenger=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\r\n"}
+{"t": 109.386, "run": 1, "terminal": 3, "data": "  challenge #2: session=0xaa38d913b42a\u2026 promise=2 status=Valid challenger=0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC\r\n"}
+{"t": 109.419, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 115.008, "run": 1, "terminal": 3, "data": "vai-reader receipts receipts.json\r\n"}
+{"t": 115.048, "run": 1, "terminal": 3, "data": "{\"ok\":true,\"reason\":\"Nine signatures match three VAI file actions using the supplied pins\",\"session\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\",\"verified\":9}\r\n"}
+{"t": 115.049, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 122.016, "run": 1, "terminal": 3, "data": "sed 's/scratch[.]log/edited.log/g' receipts.json > edited.json\r\n"}
+{"t": 122.025, "run": 1, "terminal": 3, "data": "$ "}
+{"t": 126.016, "run": 1, "terminal": 3, "data": "vai-reader receipts edited.json\r\n"}
+{"t": 126.024, "run": 1, "terminal": 3, "data": "{\"ok\":false,\"reason\":\"action 3 handoff: unbound handoff headers\",\"session\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\",\"verified\":0}\r\n"}
+{"t": 126.024, "run": 1, "terminal": 3, "data": "exit 1\r\n$ "}

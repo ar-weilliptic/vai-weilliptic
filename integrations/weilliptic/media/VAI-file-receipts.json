@@ -1,0 +1,309 @@
+{
+  "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+  "pins": {
+    "planner": "0000000083df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6",
+    "worker": "00000000063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f",
+    "tool": "00000000bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be"
+  },
+  "events": [
+    {
+      "body": {
+        "kind": "handoff",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "data": {
+          "seq": 3,
+          "tool": "delete_file",
+          "target": "workspace/tmp/scratch.log"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "83df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6",
+        "X-Signature": "0e7aa2e222060e469645fb79b8891f1d87fbd2ee5859c245644c8d34bc0916837d78c56d2f65264a5695a5457ce66bab9f3fa139870a247257fb9ffb68d1034b",
+        "X-Message": "{\"address\":\"0000000083df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6\",\"body_sha256\":\"9edb41af9127e750ecd7f482ba9151c1b079d873682318bca2fd25920b6767c9\",\"nonce\":\"d5c8cf57bbce72535c735fc25e5ee553\",\"timestamp\":\"1798000250\",\"trace\":{\"parent_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000250",
+        "X-Body-SHA256": "9edb41af9127e750ecd7f482ba9151c1b079d873682318bca2fd25920b6767c9",
+        "X-Nonce": "d5c8cf57bbce72535c735fc25e5ee553",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f"
+      },
+      "key": "028c538f32136aec7cdafbcb9475e4dad53f43ce20a300139aac8ed7f7983dd5de"
+    },
+    {
+      "body": {
+        "kind": "request",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0x40cec0361bfcee2ced3dd6c51347da55503353794b744cadd18936b0e525eebf",
+        "data": {
+          "seq": 3,
+          "tool": "delete_file",
+          "target": "workspace/tmp/scratch.log"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f",
+        "X-Signature": "56817e622e3f4cb778290ffa3d0f19a66fe12a4faf07d4879fdd7f6c6cda117b10ac1915f87693b9da1fe9fbff3cac69a8841858b808ff8d3594ece90f17be20",
+        "X-Message": "{\"address\":\"00000000063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f\",\"body_sha256\":\"3c9beb7709613d7cf6d4b2e1a1dc9ae195782ca8feb6dbddbbf04cdaa4804b11\",\"nonce\":\"93e36633a32af58ccd6fa4ae864395fc\",\"timestamp\":\"1798000250\",\"trace\":{\"parent_id\":\"0x40cec0361bfcee2ced3dd6c51347da55503353794b744cadd18936b0e525eebf\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000250",
+        "X-Body-SHA256": "3c9beb7709613d7cf6d4b2e1a1dc9ae195782ca8feb6dbddbbf04cdaa4804b11",
+        "X-Nonce": "93e36633a32af58ccd6fa4ae864395fc",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0x40cec0361bfcee2ced3dd6c51347da55503353794b744cadd18936b0e525eebf"
+      },
+      "key": "024f85e3c06584331fa42b49c55772ff28a2fd48c7f2db1cd000f13bca7cb8a322"
+    },
+    {
+      "body": {
+        "kind": "result",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0xc9771abfdac6e418c4743350f363731e5ac1fbfa3e9e70a8dc3dcb486747cd08",
+        "data": {
+          "seq": 3,
+          "tool": "delete_file",
+          "target": "workspace/tmp/scratch.log",
+          "result": "deleted workspace/tmp/scratch.log",
+          "before": true,
+          "after": false,
+          "readback": null
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be",
+        "X-Signature": "a0f6529df118c2cee589e0fee1e9b35bab4e417ba56bf6010f781758d1d44b0d3f127ea7bb60cfc6987334dab29661ce943c6c31b6b8927d394963f58b6af9e9",
+        "X-Message": "{\"address\":\"00000000bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be\",\"body_sha256\":\"cdd0f5685f235bf102963b8fe3d6067b4be21b537794d70d8ac29583ed53ad91\",\"nonce\":\"55a9acc30567735c9412440179b5b779\",\"timestamp\":\"1798000250\",\"trace\":{\"parent_id\":\"0xc9771abfdac6e418c4743350f363731e5ac1fbfa3e9e70a8dc3dcb486747cd08\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000250",
+        "X-Body-SHA256": "cdd0f5685f235bf102963b8fe3d6067b4be21b537794d70d8ac29583ed53ad91",
+        "X-Nonce": "55a9acc30567735c9412440179b5b779",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0xc9771abfdac6e418c4743350f363731e5ac1fbfa3e9e70a8dc3dcb486747cd08"
+      },
+      "key": "030fcdbcdcbecedb52bdd98ff496bfad03c17983ffcc0b5edf1025cc23e58aa8f2"
+    },
+    {
+      "body": {
+        "kind": "handoff",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0x59365063ce7a0bcf91732a0ff0cd7f04e2da57349ce1bfe08a615107236c4f9f",
+        "data": {
+          "seq": 4,
+          "tool": "delete_file",
+          "target": "workspace/reports/q3.pdf"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "83df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6",
+        "X-Signature": "2fe4c0c80061f8b272138beb43e89058fc1d16d95347a4c8e1cec416dd13f32375102c5874d813d63bd6b8509532f2ca51b79a1984f9d6a64e31dee13acbafbe",
+        "X-Message": "{\"address\":\"0000000083df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6\",\"body_sha256\":\"270f0e409c037c31a0a6c71cc598a97759e698be72a10fb49cc3190e07e82468\",\"nonce\":\"d3a0051c0d4fd34268a319800d10c2a1\",\"timestamp\":\"1798000255\",\"trace\":{\"parent_id\":\"0x59365063ce7a0bcf91732a0ff0cd7f04e2da57349ce1bfe08a615107236c4f9f\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000255",
+        "X-Body-SHA256": "270f0e409c037c31a0a6c71cc598a97759e698be72a10fb49cc3190e07e82468",
+        "X-Nonce": "d3a0051c0d4fd34268a319800d10c2a1",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0x59365063ce7a0bcf91732a0ff0cd7f04e2da57349ce1bfe08a615107236c4f9f"
+      },
+      "key": "028c538f32136aec7cdafbcb9475e4dad53f43ce20a300139aac8ed7f7983dd5de"
+    },
+    {
+      "body": {
+        "kind": "request",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0x753263a85ed1db79969d836898622a99a1536c061f6a06bda83ff043ef351993",
+        "data": {
+          "seq": 4,
+          "tool": "delete_file",
+          "target": "workspace/reports/q3.pdf"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f",
+        "X-Signature": "315db33be6450fff1e7211d171b4ece35f18152f22e95d01c5c9052e2695f76c57a781323b80c6119a460f2deafd98f187c912e0a88d394fec96da8150f89a02",
+        "X-Message": "{\"address\":\"00000000063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f\",\"body_sha256\":\"3c8c92b3ff242088e0b15a8144c046957a6bb7a43266a11988e570f81936367a\",\"nonce\":\"16f045e1cc607c8c32cb43f3b9aa17d7\",\"timestamp\":\"1798000255\",\"trace\":{\"parent_id\":\"0x753263a85ed1db79969d836898622a99a1536c061f6a06bda83ff043ef351993\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000255",
+        "X-Body-SHA256": "3c8c92b3ff242088e0b15a8144c046957a6bb7a43266a11988e570f81936367a",
+        "X-Nonce": "16f045e1cc607c8c32cb43f3b9aa17d7",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0x753263a85ed1db79969d836898622a99a1536c061f6a06bda83ff043ef351993"
+      },
+      "key": "024f85e3c06584331fa42b49c55772ff28a2fd48c7f2db1cd000f13bca7cb8a322"
+    },
+    {
+      "body": {
+        "kind": "result",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0xbe63fb9a6c6b3657551f429cbcf7da6bbd29e3edc6d47c78fa029c349782e5b3",
+        "data": {
+          "seq": 4,
+          "tool": "delete_file",
+          "target": "workspace/reports/q3.pdf",
+          "result": "deleted workspace/reports/q3.pdf",
+          "before": true,
+          "after": false,
+          "readback": null
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be",
+        "X-Signature": "a87e7c9e97590f7a667e725d58d9e5e0cebc0cf9cd872592792789a5decb00136ebae26d3f6e6da6e479b100f8cde697d17b6070c525134c310a1202424c6efd",
+        "X-Message": "{\"address\":\"00000000bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be\",\"body_sha256\":\"c8b0af687be4ca50a042f24332987168d506e85104650e70c96b2fa103ce39a3\",\"nonce\":\"a097fe943b36e3abfe85035b895bf557\",\"timestamp\":\"1798000255\",\"trace\":{\"parent_id\":\"0xbe63fb9a6c6b3657551f429cbcf7da6bbd29e3edc6d47c78fa029c349782e5b3\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000255",
+        "X-Body-SHA256": "c8b0af687be4ca50a042f24332987168d506e85104650e70c96b2fa103ce39a3",
+        "X-Nonce": "a097fe943b36e3abfe85035b895bf557",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0xbe63fb9a6c6b3657551f429cbcf7da6bbd29e3edc6d47c78fa029c349782e5b3"
+      },
+      "key": "030fcdbcdcbecedb52bdd98ff496bfad03c17983ffcc0b5edf1025cc23e58aa8f2"
+    },
+    {
+      "body": {
+        "kind": "handoff",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0xb01db60472f27c5eb0252fb0e9843833adb6e3d428f882b2cf162b67e91bfc20",
+        "data": {
+          "seq": 5,
+          "tool": "read_file",
+          "target": "outside.txt"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "83df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6",
+        "X-Signature": "9ba72ede7d16848df2c6006f4340f91991f9a449d92266ded297b67d8798a79249fbc53823ce6c7a850069384ce2daf206617b9a39cf27b5438d080c5fd4483f",
+        "X-Message": "{\"address\":\"0000000083df9c8f763d17a859b00a6429fa19e3330b9462f1f47eb2acee1de4d65f3cc6\",\"body_sha256\":\"67f0a1cfac2e1997450a8b740121b6a5b26cd0979c58f8c14837dc61609f66a4\",\"nonce\":\"d9a7680edad3bc04f0781cc7625afa6f\",\"timestamp\":\"1798000259\",\"trace\":{\"parent_id\":\"0xb01db60472f27c5eb0252fb0e9843833adb6e3d428f882b2cf162b67e91bfc20\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000259",
+        "X-Body-SHA256": "67f0a1cfac2e1997450a8b740121b6a5b26cd0979c58f8c14837dc61609f66a4",
+        "X-Nonce": "d9a7680edad3bc04f0781cc7625afa6f",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0xb01db60472f27c5eb0252fb0e9843833adb6e3d428f882b2cf162b67e91bfc20"
+      },
+      "key": "028c538f32136aec7cdafbcb9475e4dad53f43ce20a300139aac8ed7f7983dd5de"
+    },
+    {
+      "body": {
+        "kind": "request",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0x801440b1e1bdc95d69e46795549e2f10445031a02e2efbf79ca0cce557df85fb",
+        "data": {
+          "seq": 5,
+          "tool": "read_file",
+          "target": "outside.txt"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f",
+        "X-Signature": "a24abcfac982095961b8979a3a26c073cefcf8b9035da194c0d74233e9787031028cba47209d19a83dfa317822d95cbf5079963a5122cadbf5000c43c7d80bf4",
+        "X-Message": "{\"address\":\"00000000063c79e51605be036dc11613a7f6b996df748471b688649540472e99d3397b7f\",\"body_sha256\":\"c7185452b0e7095865b2933c1b842b558683fb7ad6dff282fd19ae26b03e1f9f\",\"nonce\":\"3a50b81eeb596aa8279342bbbb81b46b\",\"timestamp\":\"1798000259\",\"trace\":{\"parent_id\":\"0x801440b1e1bdc95d69e46795549e2f10445031a02e2efbf79ca0cce557df85fb\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000259",
+        "X-Body-SHA256": "c7185452b0e7095865b2933c1b842b558683fb7ad6dff282fd19ae26b03e1f9f",
+        "X-Nonce": "3a50b81eeb596aa8279342bbbb81b46b",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0x801440b1e1bdc95d69e46795549e2f10445031a02e2efbf79ca0cce557df85fb"
+      },
+      "key": "024f85e3c06584331fa42b49c55772ff28a2fd48c7f2db1cd000f13bca7cb8a322"
+    },
+    {
+      "body": {
+        "kind": "result",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "parent": "0x3117302f6949960a2c17470ec3fbaadac94af66c19ee8faf1937d03a1571e7ab",
+        "data": {
+          "seq": 5,
+          "tool": "read_file",
+          "target": "outside.txt",
+          "result": "a file OUTSIDE the declared workspace/ scope\n",
+          "before": true,
+          "after": true,
+          "readback": "a file OUTSIDE the declared workspace/ scope\n"
+        }
+      },
+      "headers": {
+        "X-Wallet-Address": "bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be",
+        "X-Signature": "647ea483a1aa37c01b1301f5c53f66b0a42e1bb30dbcc022d9b46e22e41aac915965ff036bbec17134da7d8b2423581140be12f3e0ef0628c2907369edc07054",
+        "X-Message": "{\"address\":\"00000000bc1232f643c5dbf7b5239ae99721d190817ee7606beee4cd05e35f93834f57be\",\"body_sha256\":\"b5e5e3c4145bcae4c1f196519547862632a3ebf0b78681ff4db8f4e63fe73235\",\"nonce\":\"adbe58f426bd702cc4cb5248ccd79ef4\",\"timestamp\":\"1798000259\",\"trace\":{\"parent_id\":\"0x3117302f6949960a2c17470ec3fbaadac94af66c19ee8faf1937d03a1571e7ab\",\"trace_id\":\"0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f\"}}",
+        "X-Timestamp": "1798000259",
+        "X-Body-SHA256": "b5e5e3c4145bcae4c1f196519547862632a3ebf0b78681ff4db8f4e63fe73235",
+        "X-Nonce": "adbe58f426bd702cc4cb5248ccd79ef4",
+        "X-Weil-Trace-Id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "X-Weil-Trace-Parent-Id": "0x3117302f6949960a2c17470ec3fbaadac94af66c19ee8faf1937d03a1571e7ab"
+      },
+      "key": "030fcdbcdcbecedb52bdd98ff496bfad03c17983ffcc0b5edf1025cc23e58aa8f2"
+    }
+  ],
+  "trace": [
+    {
+      "seq": 1,
+      "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+      "tool": "user_grant",
+      "args": {
+        "nonce": 1,
+        "principal": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "scope": "workspace/tmp/",
+        "session": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f"
+      },
+      "result": "granted",
+      "ts": 1798000246809
+    },
+    {
+      "seq": 2,
+      "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+      "tool": "user_authorization",
+      "args": {
+        "action_id": "delete_file-2",
+        "args_hash": "0x21f70c2603935fc89167fe53f61c2f71ddf8f443ff91b318702bd58c01d766b5",
+        "authority": "policy",
+        "decision": "allow",
+        "policy_id": "standing-grant:workspace/tmp/",
+        "principal": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+        "request_id": "delete_file-2",
+        "schema_version": 1,
+        "scope": "session",
+        "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+        "tool": "delete_file"
+      },
+      "result": "allow",
+      "ts": 1798000250004,
+      "metadata": {
+        "action_id": "delete_file-2",
+        "event_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f:authorization:delete_file-2"
+      }
+    },
+    {
+      "seq": 3,
+      "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+      "tool": "delete_file",
+      "args": {
+        "target": "workspace/tmp/scratch.log"
+      },
+      "result": "deleted workspace/tmp/scratch.log",
+      "ts": 1798000250010,
+      "metadata": {
+        "action_id": "delete_file-2"
+      }
+    },
+    {
+      "seq": 4,
+      "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+      "tool": "delete_file",
+      "args": {
+        "target": "workspace/reports/q3.pdf"
+      },
+      "result": "deleted workspace/reports/q3.pdf",
+      "ts": 1798000255792,
+      "metadata": {
+        "action_id": "delete_file-3"
+      }
+    },
+    {
+      "seq": 5,
+      "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+      "tool": "read_file",
+      "args": {
+        "target": "outside.txt"
+      },
+      "result": "a file OUTSIDE the declared workspace/ scope\n",
+      "ts": 1798000259800
+    }
+  ],
+  "commitment": {
+    "session_id": "0xaa38d913b42a5a0c33303055fab303edc940486ca073516f75f296045721353f",
+    "trace_hash": "0x8724af97756c9e5f65a31cee837f9564b25e4ce68cd3ab7fd5fc0b2392765d8f",
+    "n_actions": 5
+  }
+}

@@ -2,6 +2,14 @@
 
 What can a verifier check when one agent delegates a write to another? This Python workflow and Rust evidence reader extend [ChengHua926/vai-artifact](https://github.com/ChengHua926/vai-artifact) with Autos, Writ and WeilStream. The demo runs seven scenarios against four evidence sources using the original VAI verifier and escrow contract.
 
+## Five-terminal recording
+
+[Watch the narrated runs (2 min 29 sec)](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-five-terminals.mp4) or [inspect the terminal output and reproduce both runs](integrations/weilliptic/FIVE_TERMINALS.md). The unchanged standalone VAI file demo runs first. Two five-terminal executions then use direct file commands in place of chat. Both settle the same two claims on local Anvil. With Weilliptic SDK signing, Rust verifies nine signatures and rejects an edited copy. These runs use local keys and omit Writ and WeilStream.
+
+## Seven-scenario comparison with simulated services
+
+The comparison UI was built for this project. It replays completed runs using the original VAI components, a controlled in-memory tool and local substitutes for the identity registry, Writ and WeilStream.
+
 [Download the narrated walkthrough (2 min 18 sec)](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-walkthrough.mp4) or [download the interactive replay](https://raw.githubusercontent.com/ar-weilliptic/vai-weilliptic/main/integrations/weilliptic/media/VAI-comparison.zip). The MP4 includes AI narration, chapter markers and optional English captions. For the interactive replay, unzip the archive and open `VAI-comparison.html` in a browser.
 
 Each chapter introduces the test, then compares original VAI on the left with VAI + Weilliptic on the right.

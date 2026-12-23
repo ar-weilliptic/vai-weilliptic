@@ -10,7 +10,7 @@ use weilstream_core::{Payload, StreamRecord, genesis_hash, sha3_hex};
 
 pub const LOCAL: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-fn string<'a>(obj: &'a Value, key: &str) -> Result<&'a str> {
+pub(crate) fn string<'a>(obj: &'a Value, key: &str) -> Result<&'a str> {
     obj[key]
         .as_str()
         .filter(|s| !s.is_empty())
@@ -23,11 +23,11 @@ fn canonical(value: &Value) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&sorted)?)
 }
 
-fn vai_hash(obj: &Value) -> Result<String> {
+pub(crate) fn vai_hash(obj: &Value) -> Result<String> {
     Ok(format!("0x{:x}", Keccak256::digest(canonical(obj)?)))
 }
 
-fn lower_hex(s: &str, size: usize) -> bool {
+pub(crate) fn lower_hex(s: &str, size: usize) -> bool {
     s.len() == size
         && s.bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
@@ -35,7 +35,7 @@ fn lower_hex(s: &str, size: usize) -> bool {
 
 // A read-only replay authenticates the historical message. Ingress freshness
 // is the responsibility of the tool when the command is originally received.
-fn authenticate<'a>(
+pub(crate) fn authenticate<'a>(
     event: &'a Value,
     address: &str,
     kind: &str,
